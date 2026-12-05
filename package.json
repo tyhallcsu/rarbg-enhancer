@@ -23,7 +23,7 @@
         "ci": "npm run validate && npm run lint"
     },
     "devDependencies": {
-        "eslint": "^10.8.0",
+        "eslint": "^10.16.0",
         "prettier": "^3.10.1"
     },
     "engines": {
