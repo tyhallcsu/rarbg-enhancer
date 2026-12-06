@@ -1070,6 +1070,25 @@ iframe#GM_config {
                      * @param {string} baseUrl - URL the document was loaded from (for relative hrefs)
                      * @returns {string|undefined} absolute URL (hash stripped), or undefined on the last page
                      */
+                    // @@pager-begin
+                    /**
+                     * rargb.to's own pager emits /torrents.php/N/ links, which return an empty
+                     * "Index page" (0 rows). /torrents/N/ serves the real listing, so rewrite.
+                     * @param {string} href - absolute URL
+                     * @returns {string} possibly rewritten absolute URL
+                     */
+                    function rewriteTorrentsPhpPagerUrl(href) {
+                        try {
+                            const url = new URL(href);
+                            const m = /^\/torrents\.php\/(\d+)\/?$/.exec(url.pathname);
+                            if (m) url.pathname = "/torrents/" + m[1] + "/";
+                            return url.href;
+                        } catch (e) {
+                            return href;
+                        }
+                    }
+                    // @@pager-end
+
                     function findNextPageUrl(doc, baseUrl) {
                         if (!doc || !doc.querySelector) return undefined;
                         let nextA = doc.querySelector('a[title="next page"]');
@@ -1091,7 +1110,7 @@ iframe#GM_config {
                         try {
                             const url = new URL(href, baseUrl || location.href);
                             url.hash = "";
-                            return url.href;
+                            return rewriteTorrentsPhpPagerUrl(url.href);
                         } catch (e) {
                             console.warn("[infiniteScroll] bad next-page href:", href, e);
                             return undefined;
@@ -1175,7 +1194,28 @@ iframe#GM_config {
                         }
 
                         // track the freshly loaded document so the path function reads page N's pager
+                        const emptyRetries = {};
                         infScroll.on("load", function (response, path) {
+                            const rowCount =
+                                response && response.querySelectorAll
+                                    ? response.querySelectorAll("tr.lista2").length
+                                    : 0;
+                            if (rowCount === 0) {
+                                // an empty page is NOT the end of results (e.g. the site's "Index page"):
+                                // keep it out of loadedUrls / lastDoc so a retry hits the same URL
+                                const key = normalizeUrl(path);
+                                if (!emptyRetries[key]) {
+                                    emptyRetries[key] = 1;
+                                    setTimeout(function () {
+                                        infScroll.canLoad = true;
+                                        infScroll.isLoading = false;
+                                        infScroll.loadNextPage();
+                                    }, 500);
+                                } else {
+                                    showEmptyPage(path);
+                                }
+                                return;
+                            }
                             loadedUrls.add(normalizeUrl(path));
                             if (response && response.URL) loadedUrls.add(normalizeUrl(response.URL));
                             if (response && response.querySelector) {
@@ -1187,14 +1227,30 @@ iframe#GM_config {
                             }
                         });
 
+                        function showEmptyPage(path) {
+                            // every empty result (including a manual retry that is still empty) must stop
+                            // scroll-triggered loading and re-offer the retry control; only the notice is deduped
+                            infScroll.canLoad = false;
+                            if (!document.querySelector(".rb-empty-page")) {
+                                const m =
+                                    /\/(\d+)\/?(?:\?|$)/.exec(String(path)) || /[?&]page=(\d+)/.exec(String(path));
+                                const link = document.createElement("a");
+                                link.href = path;
+                                link.textContent =
+                                    "Page " + (m ? m[1] : "") + " returned no results \u2014 open it directly";
+                                addStatusRow("rb-empty-page", link);
+                            }
+                            // also offer a manual retry
+                            showLoadMore();
+                        }
+
                         infScroll.on("last", function () {
                             reachedEnd = true;
                             // if the last page is still being appended, the append handler adds the row
                             if (!infScroll.isLoading) addEndRow();
                         });
 
-                        infScroll.on("error", function (error, path) {
-                            console.warn("[infiniteScroll] failed to load", path, error);
+                        function showLoadMore() {
                             if (document.querySelector(".rb-load-more")) return;
                             const link = document.createElement("a");
                             link.href = "#";
@@ -1210,6 +1266,11 @@ iframe#GM_config {
                                 },
                                 { once: true }
                             );
+                        }
+
+                        infScroll.on("error", function (error, path) {
+                            console.warn("[infiniteScroll] failed to load", path, error);
+                            showLoadMore();
                         });
 
                         // upon appending a new page
