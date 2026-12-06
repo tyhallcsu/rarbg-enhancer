@@ -4,22 +4,16 @@
 
 ## Current state — 2026-12-06
 
-- **Version on main**: `6.2.8` (release PR for v6.3.0 is owned by the coordinator)
-- **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html) (static, phone-readable).
-- **Live mirrors are behind Cloudflare bot checks**, so they can't be probed in CI or by workers. Saved HTML fixtures are the test source.
-- **Parallel lanes (all branched `fix/<lane>-2026-12-06`)**:
-  1. `harness` — `fix/harness-2026-12-06`
-  2. `pagination` — `fix/pagination-2026-12-06`
-  3. `thumbnails` — `fix/thumbnails-2026-12-06`
-  4. `deps-pin` — `fix/deps-pin-2026-12-06`
-  5. `mirror-compat` — `fix/mirror-compat-2026-12-06`
-  6. `observer` — `fix/observer-2026-12-06`
-  7. `highlight-color` — `fix/highlight-color-2026-12-06`
-  8. `debug-logs` — `fix/debug-logs-2026-12-06`
-  9. `ci-gates` — `fix/ci-gates-2026-12-06`
-  10. `dashboard` — `fix/dashboard-2026-12-06`
-- Update lane PR numbers/status in `progress.json`, then re-run `npm run dashboard`.
-- _Last updated: 2026-12-06 13:18 MST_
+- **Version on main**: `6.3.0` (after the release PR `release/v6.3.0` merges). `@name` no longer carries a version (#41); users delete the old "…6.2.x" entry once.
+- **All 10 lanes merged**: harness #85, pagination #81, thumbnails #76, deps-pin #77, mirror-compat #78, observer #79, highlight-color #80, debug-logs #82, ci-gates #83, dashboard #84 (plus CODEOWNERS #75). Bugs A-G are fixed.
+- **Test command**: `npm run test:strict` (11/11 enforced; `npm test` is now equivalent), plus `npm run test:color` (6/6).
+- **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html). A Claude artifact snapshot is at [`docs/dashboard/artifact.html`](docs/dashboard/artifact.html).
+- **Live mirrors are behind Cloudflare bot checks**, so fixtures (`test/fixtures/`) are the test source.
+- **Open follow-ups**:
+  - 4 eslint `no-undef` warnings (`checkbox` ~L980, `endImageCycle` ~L2097, `a` ~L3532); fix them, then flip `no-undef` to `error`.
+  - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
+  - Feature issues #8-#11, #15-#25, #35, #45.
+- _Last updated: 2026-12-06 13:56 MST_
 
 ### Previous state — 2026-05-01 (historical)
 

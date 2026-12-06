@@ -33,3 +33,6 @@ coverage/
 
 # Local scratch
 .tmp/
+
+# Review-tool scratch scripts
+.review/

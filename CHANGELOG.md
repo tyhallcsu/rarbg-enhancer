@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (explicit `@match` entries; the `@include` fallback now accepts
   `rarbg`/`rargb` anywhere within a hostname label).
 
+## [6.3.0] — 2026-12-06
+
+### Fixed
+- **Thumbnails**: `setThumbnail` used `onLoad` (never fired); now real `onload`/`onerror` with a big → small → icon fallback chain. `extractThumbnailSrc` parses `onmouseover` with a regex (single, double and escaped quotes, `data-src` and inline `<img>` fallbacks, URL-validated) instead of fixed char offsets. Adds `.com/i-1/` and `/1s/` host rules to the thumbnail path (#36).
+- **Pagination**: infinite scroll reads the next-page link from each newly loaded page instead of reusing page 1's pager positions, so it no longer skips, repeats or stops early; never loads a page twice; shows an "End of results" row; offers a "Load more" retry when a page fails. The append handler finds the File column from the appended page's header, handles every appended item, and adds thumbnails and DL/ML links to new rows immediately.
+- **Dependencies**: all `@require` libraries pinned to exact versions/commits on jsDelivr with `#sha256=` SRI; jQuery 3.4.0 → 3.7.1. The header validator rejects floating `@require` URLs.
+- **Mirrors**: explicit `@match` list plus one anchored `@include` fallback replace the junk `@include` entries; `MIRROR_PROFILES` scaffolding added for per-mirror selectors.
+- **Highlighter**: polling timers replaced by a single `MutationObserver` (#4); highlights are cleared on rows that no longer qualify when the threshold changes (#7).
+
+### Added
+- Highlight colour is a 5-tier log-scale gradient with WCAG-based black/white text (#5, #6, #13) and a new colour-blind-safe "Palette" setting (#14).
+- Menu command "Toggle debug logging" (`rbhl_debug`) (#12).
+- Offline Playwright fixture harness: `npm test`, `npm run test:strict`, `npm run test:color`.
+- Status dashboard (`progress.json`, `npm run dashboard`, `docs/dashboard/`) and `.github/CODEOWNERS`.
+
+### Changed
+- `// @name` no longer includes a version number (#41). Tampermonkey installs 6.3.0 as a new script one time; delete the old "…6.2.x" entry. Later updates install in place.
+- Console logging is off by default (gated by `rbhl_debug`); the `meta.rawmdb` wrapper is removed and metadata is read from `GM_info` (#37).
+- CI lints the userscript and runs the fixture tests.
+
 ## [6.2.8] — 2026-04-30
 
 ### Changed
