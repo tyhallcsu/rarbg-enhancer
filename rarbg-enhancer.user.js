@@ -1583,7 +1583,7 @@ iframe#GM_config {
             "ig"
         );
 
-        console.debug(
+        if (debug) console.debug(
             "regex:",
             regex,
             "\nconverted query:",
