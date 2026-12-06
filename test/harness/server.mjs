@@ -9,7 +9,7 @@
 //   /movies/                 -> rargb-movies-p1.html
 //   /movies/2/               -> rargb-movies-p2.html
 //   /movies/3/               -> LAST_PAGE_EDIT(movies-p2): no next link, torrent ids made unique
-//   /tv/                     -> movies-p1 with pager hrefs /movies/N/ -> /tv/N/
+//   /tv/                     -> movies-p1 with both pagers' hrefs /movies/N/ -> /tv/N/
 //   /tv/N/                   -> rargb-torrents-php-p2-broken.html (0 rows: "empty page" path)
 //   /torrent/<slug>-<id>.html -> detail page: even id -> detail-poster, odd id -> detail-screens;
 //                               NONE_ID -> detail page with every descrimg removed;
@@ -33,11 +33,11 @@ export const BROKEN_IMG_ID = "6772370"; // the-gallerist-2026 (row 2 of /movies/
 /** image URL the loader answers with 404 */
 export const BROKEN_IMG_URL = "https://thumbsnap.com/t/broken404.jpg";
 
-/** movies-p2 turned into a last page: pager without a next link, torrent ids made unique. */
+/** movies-p2 turned into a last page: both pagers (top and bottom) without a next link, torrent ids made unique. */
 function moviesLastPage() {
     return read("rargb-movies-p2.html")
         .replace(
-            /<div id="pager_links">[\s\S]*?<\/div>/,
+            /<div id="pager_links">[\s\S]*?<\/div>/g,
             '<div id="pager_links">Pages: <a href="/movies/2/">&lt;&lt;</a> <a href="/movies/1/">1</a><a href="/movies/2/">2</a><b>3</b></div>'
         )
         .replace(/href="\/torrent\/([^"]*?)-(\d+)\.html"/g, 'href="/torrent/$1-p3-9$2.html"');
@@ -68,7 +68,7 @@ function route(pathname) {
         case "/movies/3/":
             return moviesLastPage();
         case "/tv/":
-            return read("rargb-movies-p1.html").replace(/<div id="pager_links">[\s\S]*?<\/div>/, (pager) =>
+            return read("rargb-movies-p1.html").replace(/<div id="pager_links">[\s\S]*?<\/div>/g, (pager) =>
                 pager.replace(/\/movies\//g, "/tv/")
             );
     }
