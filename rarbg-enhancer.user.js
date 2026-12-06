@@ -79,45 +79,58 @@
  * for what changed when. The original "Merged build 6.2.0" notes that used
  * to live here are preserved in the v6.2.0 entry of CHANGELOG.md. */
 
-// Parse the metadata block from the running script (GM_info) instead of
-// reflecting over a wrapped function, so ==UserScript== stays the first thing in the file.
-var meta = {};
-(function () {
-    var raw = "";
-    try {
-        raw = (typeof GM_info !== "undefined" && GM_info && GM_info.scriptMetaStr) || "";
-    } catch (e) {
-        raw = "";
-    }
-    var kv,
-        row = /\/\/\s+@(\S+)\s+(.+)/g;
-    while ((kv = row.exec(raw)) !== null) {
-        if (meta[kv[1]]) {
-            if (typeof meta[kv[1]] == "string") meta[kv[1]] = [meta[kv[1]]];
-            meta[kv[1]].push(kv[2]);
-        } else meta[kv[1]] = kv[2];
-    }
-    // keep meta.include always an array (consumed by the GM_config "mirrors" default)
-    if (!meta.include) meta.include = [];
-    else if (typeof meta.include == "string") meta.include = [meta.include];
-})();
-meta.window = this;
+// Mirror list used as the GM_config "mirrors" default. Keep in sync with the
+// @include lines in the ==UserScript== header above.
+const INCLUDES = [
+    "https://*rarbg.*",
+    "/https?:\\/\\/.{0,8}rarbg.*\\.\\/*/",
+    "/https?:\\/\\/.{0,8}rargb.*\\.\\/*/",
+    "/https?:\\/\\/.*u=MTcyLjIxLjAuMXw6Ly9yYXJiZy50by90b3JyZW50LzIyMDg3MjYwfE1vemlsbGEvNS4wIChXaW5kb3dzIE5UIDEwLjA7IFdpbjY0OyB4NjQpIEFwcGxlV2ViS2l0LzUzNy4zNiAoS0hUTUwsIGxpa2UgR2Vja28pIENocm9tZS83OS4wLjM5NDUuMTMwIFNhZmFyaS81MzcuMzZ8ODc4MDQz.*/",
+    "https://www.rarbggo.to/",
+    "https://www.rarbg.is",
+    "https://proxyrarbg.org",
+    "https://rarbg.com",
+    "https://rarbg.to",
+    "https://rarbg2018.org",
+    "https://rarbg2019.org",
+    "https://rarbg2020.org",
+    "https://rarbg2021.org",
+    "https://rarbgaccess.org",
+    "https://rarbgaccessed.org",
+    "https://rarbgcdn.org",
+    "https://rarbgcore.org",
+    "https://rarbgdata.org",
+    "https://rarbgenter.org",
+    "https://rarbgget.org",
+    "https://rarbggo.org",
+    "https://rarbgindex.org",
+    "https://rarbgmirror.com",
+    "https://rarbgmirror.org",
+    "https://rarbgmirrored.org",
+    "https://rarbgp2p.org",
+    "https://rarbgproxied.org",
+    "https://rarbgproxies.org",
+    "https://rarbgproxy.com",
+    "https://rarbgproxy.org",
+    "https://rarbgprx.org",
+    "https://rarbgto.org",
+    "https://rarbgtor.org",
+    "https://rarbgtorrents.org",
+    "https://rarbgunblock.com",
+    "https://rarbgunblock.org",
+    "https://rarbgunblocked.org",
+    "https://rarbgway.org",
+    "https://rarbgweb.org",
+    "https://unblockedrarbg.org",
+    "https://www.rarbg.is",
+    "https://www2.rarbggo.to/",
+    "https://www.rarbgproxy.to/",
+    "https://www.rarbgo.to/",
+    "https://www.proxyrarbg.to/",
+];
 if (typeof unsafeWindow === "undefined") {
     var unsafeWindow = window;
 }
-unsafeWindow.scriptMetas = unsafeWindow.scriptMetas || [];
-if (meta.hasOwnProperty("nodups")) {
-    if (new Set(unsafeWindow.scriptMetas.map((meta) => meta.namespace + meta.name)).has(meta.namespace + meta.name)) {
-        console.warn(
-            "Another script is trying to execute but @nodups is set. Stopping execution.\n",
-            meta.namespace + meta.name
-        );
-        throw new Error(
-            "Another script is trying to execute but @nodups is set. Stopping execution.\n" + meta.namespace + meta.name
-        );
-    }
-}
-unsafeWindow.scriptMetas.push(meta);
 // Debug logging: off by default; toggle via the userscript menu ("Toggle debug logging").
 const debug = !!GM_getValue("rbhl_debug", false);
 function dlog(...a) {
@@ -130,7 +143,7 @@ if (typeof GM_registerMenuCommand !== "undefined") {
         alert("Debug logging " + (next ? "enabled" : "disabled") + ". Reload the page to apply.");
     });
 }
-dlog("Script:", meta.name, "meta:", meta);
+dlog("Script:", typeof GM_info !== "undefined" && GM_info.script ? GM_info.script.name : "rarbg-enhancer");
 
 // AddColumn() and add magnetLinks() code taken from:      https://greasyfork.org/en/scripts/23493-rarbg-torrent-and-magnet-links/code
 
@@ -496,7 +509,7 @@ const SearchEngines = {
             },
             mirrors: {
                 label: "mirrors",
-                default: meta.include.join("\n"),
+                default: INCLUDES.join("\n"),
                 title: "",
                 type: "textarea",
             },
@@ -1051,7 +1064,7 @@ iframe#GM_config {
                             hideNav: nav.join(", "),
                             scrollThreshold: 600,
                         };
-                        console.log("infinitescroll options:", infscrollOptions);
+                        if (debug) console.log("infinitescroll options:", infscrollOptions);
                         const infScroll = new InfiniteScroll(container, infscrollOptions);
 
                         // Expose for RBHighlighter.ensureScrollable() — when our
@@ -1265,7 +1278,7 @@ iframe#GM_config {
                 for (const x of document.querySelectorAll(
                     '[style*="2147483647"], a[href*="https://s4yxaqyq95.com/"]'
                 )) {
-                    console.debug("removed redirect element:", x);
+                    if (debug) console.debug("removed redirect element:", x);
                     x.remove();
                 }
             });
@@ -1377,7 +1390,7 @@ iframe#GM_config {
 
         // binding each key to a category
         // then you can change categories by pressing that key (like "m" for (M)ovie)
-        console.group("Binding keys to categories:");
+        if (debug) console.group("Binding keys to categories:");
         for (const [key, catName] of Object.entries(catKeyMap)) {
             dlog(`"${key}": "${catName}"`);
             Mousetrap.bind(key, function (e) {
@@ -1393,7 +1406,7 @@ iframe#GM_config {
                 }
             });
         }
-        console.groupEnd();
+        if (debug) console.groupEnd();
     })();
 
     function addThumbnailColumn(cell, torrent, row) {
@@ -2489,7 +2502,7 @@ iframe#GM_config {
     // so they cannot collide with GM_config's keys.
     // =========================================================================
     (function RBHighlighter() {
-        var DEBUG = false;
+        var DEBUG = debug;
         var KEYS = {
             enabled: "rbhl_enabled",
             threshold: "rbhl_threshold",
