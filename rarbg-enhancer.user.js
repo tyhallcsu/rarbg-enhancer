@@ -55,7 +55,7 @@ var meta = {
 // @match        https://www.proxyrarbg.to/*
 // @match        https://unblockedrarbg.org/*
 // @match        https://www.unblockedrarbg.org/*
-// @include      /^https?:\/\/([a-z0-9-]+\.)*[a-z0-9-]*(rarbg|rargb)[a-z0-9-]*\.[a-z]{2,6}\/.*$/
+// @include      /^https?:\/\/([a-z0-9-]+\.)*[a-z0-9-]*(rarbg|rargb)[a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z]{2,6}(:\d+)?\/.*$/
 // @noframes
 // ==/UserScript==
     }
