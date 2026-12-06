@@ -20,6 +20,7 @@
         "format": "prettier --write \"**/*.{js,json,md,yml,yaml}\"",
         "format:check": "prettier --check \"**/*.{js,json,md,yml,yaml}\"",
         "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
+        "test:color": "node --test test/color.test.mjs",
         "ci": "npm run validate && npm run lint"
     },
     "devDependencies": {
