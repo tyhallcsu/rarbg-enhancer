@@ -245,9 +245,17 @@ const SearchEngines = {
 (function () {
     "use strict";
 
-    const TORRENT_ICO = "https://dyncdn.me/static/20/img/16x16/download.png";
+    // inline icons: no remote fallback in the thumbnail path (dyncdn.me is dead)
+    const TORRENT_ICO =
+        "data:image/svg+xml," +
+        encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M7 1h2v8.6l3.3-3.3 1.4 1.4L8 13.4 2.3 7.7l1.4-1.4L7 9.6z" fill="#2a7ab0"/><rect x="2" y="14" width="12" height="1.6" fill="#2a7ab0"/></svg>'
+        );
     const MAGNET_ICO =
-        "data:image/png;base64,R0lGODlhDAAMAPcAAAAAAGNjY97e3v8AAP8ICP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////yH5BAEAAAUALAAAAAAMAAwAAAhMAAEIHEhwoICDAgQiTAhgoUKEDw9GZDhgAAEAAQIAIMBRYMWLBQps7Aig4gCMGjleLGlSoMqVJj++xMhSZscABTSyJIkzZE6CPQsEBAA7";
+        "data:image/svg+xml," +
+        encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 2h4v6a2 2 0 0 0 4 0V2h4v6a6 6 0 0 1-12 0z" fill="#c62828"/><path d="M2 2h4v2.5H2zM10 2h4v2.5h-4z" fill="#9e9e9e"/></svg>'
+        );
     const trackers =
         "http%3A%2F%2Ftracker.trackerfix.com%3A80%2Fannounce&tr=udp%3A%2F%2F9.rarbg.me%3A2710&tr=udp%3A%2F%2F9.rarbg.to%3A2710";
 
@@ -1963,9 +1971,18 @@ iframe#GM_config {
         const small = thumbnail.getAttribute("smallSrc");
         const big = thumbnail.getAttribute("bigSrc");
         let chain = [];
-        if (GM_config.get("addThumbnails")) {
+        const addThumbs = !!GM_config.get("addThumbnails");
+        if (addThumbs) {
             if (GM_config.get("largeThumbnails") && valid(big)) chain.push(big);
             if (valid(small)) chain.push(small);
+            // list rows on current mirrors carry no thumbnail: resolve lazily from the detail page
+            else if (!thumbnail.hasAttribute("data-thumb-detail")) {
+                thumbnail.setAttribute("data-thumb-detail", "pending");
+                thumbnail.setAttribute("data-thumb-state", "loading");
+                scheduleDetailThumb(thumbnail);
+            }
+        } else if (!valid(small)) {
+            thumbnail.setAttribute("data-thumb-state", "icon");
         }
         chain.push(icon());
         chain = chain.filter((u, i) => chain.indexOf(u) === i);
@@ -1978,7 +1995,10 @@ iframe#GM_config {
         let i = 0;
         const tryNext = () => {
             thumbnail.onload = () => {
-                thumbnail.setAttribute("data-thumb-state", i === chain.length - 1 ? "icon" : "loaded");
+                if (i < chain.length - 1) thumbnail.setAttribute("data-thumb-state", "loaded");
+                else if (chain.length > 1) thumbnail.setAttribute("data-thumb-state", "error");
+                else if (!/^(loading|none|error)$/.test(thumbnail.getAttribute("data-thumb-state") || ""))
+                    thumbnail.setAttribute("data-thumb-state", "icon");
                 thumbnail.onload = thumbnail.onerror = null;
             };
             thumbnail.onerror = () => {
@@ -1986,6 +2006,7 @@ iframe#GM_config {
                     i++;
                     tryNext();
                 } else {
+                    thumbnail.setAttribute("data-thumb-state", "error");
                     thumbnail.onload = thumbnail.onerror = null;
                 }
             };
@@ -2067,6 +2088,269 @@ iframe#GM_config {
         }
         if (debug) console.debug("extractThumbnailSrc(", torrentAnchor, ")->", thumbnailSrc);
         return thumbnailSrc;
+    }
+
+    // ---- detail-page thumbnails ----------------------------------------------------------
+    // List rows on rargb.to carry no thumbnail data; the poster/screenshot lives on the
+    // same-origin detail page (td.lista img.descrimg). Resolve lazily, max 3 fetches at a time,
+    // cache torrent id -> url ("" = none) in GM storage.
+
+    // @@thumb-begin
+    const THUMB_CACHE_CAP = 2000;
+    const THUMB_PREFERRED_HOSTS = /(^|\.)(image\.tmdb\.org|artworks\.thetvdb\.com)$/i;
+
+    /** torrent id = digits right before ".html" ("/torrent/some-name-123456.html" -> "123456") */
+    function thumbTorrentId(href) {
+        const m = String(href || "").match(/(\d+)\.html?(?:[?#]|$)/i);
+        return m ? m[1] : "";
+    }
+
+    /** pick a thumbnail from absolute candidate urls: tmdb / thetvdb first, else the first valid one */
+    function thumbPickCandidate(urls) {
+        const ok = (urls || []).filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
+        const host = (u) => {
+            const m = u.match(/^https?:\/\/([^/:?#]+)/i);
+            return m ? m[1] : "";
+        };
+        return ok.find((u) => THUMB_PREFERRED_HOSTS.test(host(u))) || ok[0] || "";
+    }
+
+    /** small/big pair for a detail-page image (tmdb: w185 small, w500 big; "x.th.jpg" -> "x.jpg" big) */
+    function thumbSizes(url) {
+        if (!url) return { small: "", big: "" };
+        if (/^https?:\/\/image\.tmdb\.org\/t\/p\/[^/]+\//i.test(url)) {
+            return {
+                small: url.replace(/\/t\/p\/[^/]+\//, "/t/p/w185/"),
+                big: url.replace(/\/t\/p\/[^/]+\//, "/t/p/w500/"),
+            };
+        }
+        return { small: url, big: url.replace(/\.th\.(jpe?g|png|gif|webp)(?=$|[?#])/i, ".$1") };
+    }
+
+    /** cache lookup: url string, "" for a known miss, undefined when unknown */
+    function thumbCacheGet(cache, id) {
+        const e = cache && id ? cache[id] : undefined;
+        return Array.isArray(e) && typeof e[0] === "string" ? e[0] : undefined;
+    }
+
+    /** cache insert; evicts the oldest entries (by timestamp) beyond cap. Mutates and returns cache */
+    function thumbCacheSet(cache, id, url, ts, cap) {
+        cache[id] = [url, ts];
+        const keys = Object.keys(cache);
+        const max = cap || THUMB_CACHE_CAP;
+        if (keys.length > max) {
+            keys.sort((a, b) => (cache[a][1] || 0) - (cache[b][1] || 0));
+            for (let k = 0; k < keys.length - max; k++) delete cache[keys[k]];
+        }
+        return cache;
+    }
+    // @@thumb-end
+
+    const thumbState = {
+        cache: null,
+        saveTimer: 0,
+        queue: [],
+        active: 0,
+        pausedUntil: 0,
+        inflight: new Map(), // torrent id -> [img, ...]
+        observer: null,
+        targets: new WeakMap(), // observed element -> img
+    };
+
+    function thumbCache() {
+        if (!thumbState.cache) {
+            let c = null;
+            try {
+                c = GM_getValue("rbhl_thumb_cache", null);
+                if (typeof c === "string") c = JSON.parse(c);
+            } catch (e) {
+                c = null;
+            }
+            thumbState.cache = c && typeof c === "object" && !Array.isArray(c) ? c : {};
+        }
+        return thumbState.cache;
+    }
+
+    function thumbCacheStore(id, url) {
+        if (!id) return;
+        thumbCacheSet(thumbCache(), id, url, Date.now(), THUMB_CACHE_CAP);
+        clearTimeout(thumbState.saveTimer);
+        thumbState.saveTimer = setTimeout(() => {
+            try {
+                GM_setValue("rbhl_thumb_cache", thumbState.cache);
+            } catch (e) {
+                if (debug) console.warn("thumb cache write failed", e);
+            }
+        }, 1000);
+    }
+
+    /** the row's same-origin detail page link (/torrent/<slug>-<id>.html) */
+    function thumbDetailHref(img) {
+        const row = img.closest("tr");
+        const scope = row || img.parentElement;
+        if (!scope) return "";
+        for (const a of scope.querySelectorAll('a[href*="/torrent/"]')) {
+            try {
+                const u = new URL(a.getAttribute("href"), location.href);
+                if (u.origin === location.origin && /^\/torrent\//.test(u.pathname)) return u.href;
+            } catch (e) {}
+        }
+        return "";
+    }
+
+    function thumbApply(img, url) {
+        if (!url) {
+            img.setAttribute("data-thumb-detail", "none");
+            img.setAttribute("data-thumb-state", "none");
+            return;
+        }
+        const sizes = thumbSizes(url);
+        img.setAttribute("data-thumb-detail", "done");
+        img.setAttribute("smallSrc", sizes.small);
+        img.setAttribute("bigSrc", sizes.big);
+        setThumbnail(img);
+    }
+
+    function thumbFail(img) {
+        img.setAttribute("data-thumb-detail", "error");
+        img.setAttribute("data-thumb-state", "error");
+    }
+
+    // called from setThumbnail(); the img may not be in the DOM yet (list loop appends it afterwards)
+    function scheduleDetailThumb(img, tries = 0) {
+        (tries ? (f) => setTimeout(f, 250) : queueMicrotask)(() => {
+            if (!img.isConnected) {
+                if (tries < 8) scheduleDetailThumb(img, tries + 1);
+                return;
+            }
+            const href = thumbDetailHref(img);
+            if (!href) {
+                thumbApply(img, "");
+                return;
+            }
+            const id = thumbTorrentId(href) || new URL(href).pathname;
+            const cached = thumbCacheGet(thumbCache(), id);
+            if (cached !== undefined) {
+                thumbApply(img, cached);
+                return;
+            }
+            img.__rbhlThumbJob = { href, id };
+            const target = img.closest("td") || img;
+            if (typeof IntersectionObserver === "undefined") {
+                fetchDetailThumb(img);
+                return;
+            }
+            if (!thumbState.observer) {
+                thumbState.observer = new IntersectionObserver(
+                    (entries) => {
+                        for (const en of entries) {
+                            if (!en.isIntersecting) continue;
+                            thumbState.observer.unobserve(en.target);
+                            const t = thumbState.targets.get(en.target);
+                            thumbState.targets.delete(en.target);
+                            if (t) fetchDetailThumb(t);
+                        }
+                    },
+                    { rootMargin: "400px" }
+                );
+            }
+            thumbState.targets.set(target, img);
+            thumbState.observer.observe(target);
+        });
+    }
+
+    /** enqueue a detail-page lookup for img (job set by scheduleDetailThumb) */
+    function fetchDetailThumb(img) {
+        const job = img.__rbhlThumbJob;
+        if (!job) return;
+        if (!GM_config.get("addThumbnails")) {
+            img.removeAttribute("data-thumb-detail"); // retry if thumbnails get re-enabled
+            img.setAttribute("data-thumb-state", "icon");
+            return;
+        }
+        if (Date.now() < thumbState.pausedUntil) {
+            thumbFail(img);
+            return;
+        }
+        const waiting = thumbState.inflight.get(job.id);
+        if (waiting) {
+            waiting.push(img);
+            return;
+        }
+        thumbState.inflight.set(job.id, [img]);
+        thumbState.queue.push(job);
+        thumbPump();
+    }
+
+    function thumbPump() {
+        while (thumbState.active < 3 && thumbState.queue.length) {
+            if (Date.now() < thumbState.pausedUntil) {
+                thumbAbortQueue();
+                return;
+            }
+            const job = thumbState.queue.shift();
+            thumbState.active++;
+            thumbRun(job).finally(() => {
+                thumbState.active--;
+                thumbPump();
+            });
+        }
+    }
+
+    function thumbFinish(id, fn) {
+        const imgs = thumbState.inflight.get(id) || [];
+        thumbState.inflight.delete(id);
+        imgs.forEach(fn);
+    }
+
+    function thumbAbortQueue() {
+        const pending = thumbState.queue.splice(0);
+        pending.forEach((job) => thumbFinish(job.id, thumbFail));
+    }
+
+    async function thumbRun(job) {
+        let res;
+        try {
+            res = await fetch(job.href, { credentials: "same-origin" });
+        } catch (e) {
+            if (debug) console.warn("detail thumb fetch failed", job.href, e);
+            thumbFinish(job.id, thumbFail);
+            return;
+        }
+        if (res.status === 429 || res.status === 403 || res.status >= 500) {
+            // back off: stop the queue for 60s and fail everything pending, never retry in a loop
+            thumbState.pausedUntil = Date.now() + 60000;
+            dlog("detail thumb: HTTP", res.status, "- pausing thumbnail fetches for 60s");
+            thumbFinish(job.id, thumbFail);
+            thumbAbortQueue();
+            return;
+        }
+        if (!res.ok) {
+            if (res.status === 404 || res.status === 410) thumbCacheStore(job.id, "");
+            thumbFinish(job.id, res.status === 404 || res.status === 410 ? (i) => thumbApply(i, "") : thumbFail);
+            return;
+        }
+        let url = "";
+        try {
+            const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+            let imgs = doc.querySelectorAll("td.lista img.descrimg");
+            if (!imgs.length) imgs = doc.querySelectorAll("img.descrimg");
+            const cands = [];
+            imgs.forEach((im) => {
+                const s = im.getAttribute("src") || im.getAttribute("data-src");
+                if (!s) return;
+                try {
+                    cands.push(new URL(s, job.href).href);
+                } catch (e) {}
+            });
+            url = thumbPickCandidate(cands.filter((u) => !BLACKLISTED_IMG_URLS.has(u)));
+        } catch (e) {
+            if (debug) console.warn("detail thumb parse failed", job.href, e);
+            thumbFinish(job.id, thumbFail);
+            return;
+        }
+        thumbCacheStore(job.id, url);
+        thumbFinish(job.id, (i) => thumbApply(i, url));
     }
 
     function addImageSearchAnchor(torrentAnchor) {
