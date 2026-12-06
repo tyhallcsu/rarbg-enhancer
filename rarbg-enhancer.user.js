@@ -1088,24 +1088,20 @@ iframe#GM_config {
                         // highlighter pokes this handle to force a load when needed.
                         unsafeWindow.__infScroll = infScroll;
 
-                        const columnCount = () =>
-                            Math.max(1, tbodyEls[0].querySelector("tr") ? tbodyEls[0].querySelector("tr").children.length : 1);
-
+                        // status messages ("End of results" / "Load more") live in a div right after
+                        // the torrents table, so the table only ever holds the header row + torrent rows
                         function addStatusRow(className, contentEl) {
-                            const tr = document.createElement("tr");
-                            tr.className = className;
-                            const td = document.createElement("td");
-                            td.colSpan = columnCount();
-                            td.setAttribute("align", "center");
-                            td.style.padding = "8px";
-                            td.appendChild(contentEl);
-                            tr.appendChild(td);
-                            tbodyEls[0].appendChild(tr);
-                            return tr;
+                            const div = document.createElement("div");
+                            div.className = className;
+                            div.style.textAlign = "center";
+                            div.style.padding = "8px";
+                            div.appendChild(contentEl);
+                            container.insertAdjacentElement("afterend", div);
+                            return div;
                         }
 
                         function addEndRow() {
-                            if (tbodyEls[0].querySelector("tr.rb-end-of-results")) return;
+                            if (document.querySelector(".rb-end-of-results")) return;
                             addStatusRow("rb-end-of-results", document.createTextNode("End of results"));
                         }
 
@@ -1130,7 +1126,7 @@ iframe#GM_config {
 
                         infScroll.on("error", function (error, path) {
                             console.warn("[infiniteScroll] failed to load", path, error);
-                            if (tbodyEls[0].querySelector("tr.rb-load-more")) return;
+                            if (document.querySelector(".rb-load-more")) return;
                             const link = document.createElement("a");
                             link.href = "#";
                             link.textContent = "Load more";
