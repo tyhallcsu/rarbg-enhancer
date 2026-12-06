@@ -51,7 +51,11 @@ var meta = {
 // @match        https://www.rarbg.is/*
 // @match        https://rarbggo.to/*
 // @match        https://www.rarbggo.to/*
-// @include      /^https?:\/\/([a-z0-9-]+\.)*(rarbg|rargb)[a-z0-9-]*\.[a-z]{2,6}\/.*$/
+// @match        https://proxyrarbg.to/*
+// @match        https://www.proxyrarbg.to/*
+// @match        https://unblockedrarbg.org/*
+// @match        https://www.unblockedrarbg.org/*
+// @include      /^https?:\/\/([a-z0-9-]+\.)*[a-z0-9-]*(rarbg|rargb)[a-z0-9-]*\.[a-z]{2,6}\/.*$/
 // @noframes
 // ==/UserScript==
     }
