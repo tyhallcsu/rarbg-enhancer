@@ -2333,6 +2333,20 @@ iframe#GM_config {
         let url = "";
         try {
             const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+            // A 200 that is not a detail page (threat-defence redirect, captcha, login wall) is
+            // transient: never negative-cache it. Back off like a 429 so the queue stops hammering.
+            if (/threat_defence/i.test(res.url || "") || doc.querySelector("#solve_string")) {
+                thumbState.pausedUntil = Date.now() + 60000;
+                dlog("detail thumb: threat-defence page - pausing thumbnail fetches for 60s");
+                thumbFinish(job.id, thumbFail);
+                thumbAbortQueue();
+                return;
+            }
+            if (!doc.querySelector('img.descrimg, a[href^="magnet:"], a[href*="download.php"]')) {
+                dlog("detail thumb: response is not a detail page", job.href);
+                thumbFinish(job.id, thumbFail);
+                return;
+            }
             let imgs = doc.querySelectorAll("td.lista img.descrimg");
             if (!imgs.length) imgs = doc.querySelectorAll("img.descrimg");
             const cands = [];
