@@ -2,17 +2,10 @@
 // Regression harness for rarbg-enhancer.user.js against REAL rargb.to markup
 // (test/fixtures/live, captured 2026-12-06; see test/fixtures/live/README.md).
 //
-//   npm test            known-bug tests run as TODO: failures are printed but the run exits 0
-//   npm run test:strict known-bug tests are normal tests: any failure exits non-zero
-//                       (same as: EXPECT_FAIL=0 node test/run.mjs)
+//   npm test            runs all tests; any failure exits non-zero
+//   npm run test:strict same as npm test (kept for CI scripts that pass --strict)
 //
-// knownBug("X", ...) tests fail on main (v6.3.0) because of a bug observed live on 2026-12-06:
-//   L1/L2  list rows carry no thumbnail data; the fallback icon is on the dead dyncdn.me CDN
-//   L3     the thumbnail lives on the same-origin detail page (img.descrimg) and is never fetched
-//   L4     /torrents.php pager links /torrents.php/N/ return a 0-row "Index page"
-//   L5     a 0-row page is treated as "End of results"
-//   L6     modal badge hardcoded to v6.2.7
-// When a fix lands, its test starts passing; drop the knownBug wrapper then.
+// Former known-bug tests (L1-L6) were fixed in v6.3.1 and are now ordinary tests.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,17 +14,9 @@ import { dirname, join } from "node:path";
 import { startServer, NONE_ID, BROKEN_IMG_ID } from "./harness/server.mjs";
 import { launchBrowser, openWithUserscript, SITE_ORIGIN } from "./harness/loader.mjs";
 
-const STRICT = process.argv.includes("--strict") || process.env.EXPECT_FAIL === "0";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const liveDir = join(root, "test", "fixtures", "live");
 const VERSION = /^\/\/\s*@version\s+(\S+)/m.exec(readFileSync(join(root, "rarbg-enhancer.user.js"), "utf8"))[1];
-
-/** Register a test that is expected to fail on main because of bug `letter`. */
-function knownBug(letter, name, fn) {
-    const title = `${name} [bug ${letter}]`;
-    if (STRICT) return test(title, fn);
-    return test(title, { todo: `known bug ${letter} on main; run npm run test:strict to enforce` }, fn);
-}
 
 /** torrent hrefs of the tr.lista2 rows in a live fixture file, in order */
 function fixtureRowHrefs(file) {
@@ -163,7 +148,7 @@ test("(c0) every /movies/ row gets an img.preview-image", async () => {
 
 // ---------------------------------------------------------- thumbnails (live L1-L3)
 
-knownBug("L1/L2", "(t1) /movies/: no broken thumbnail images; icon fallbacks are data: URLs", async () => {
+test("(t1) /movies/: no broken thumbnail images; icon fallbacks are data: URLs", async () => {
     const { page, context } = await open("/movies/");
     try {
         await settleThumbnails(page);
@@ -184,7 +169,7 @@ knownBug("L1/L2", "(t1) /movies/: no broken thumbnail images; icon fallbacks are
     }
 });
 
-knownBug("L3", "(t2) at least 6 of the 8 /movies/ rows show the detail-page image", async () => {
+test("(t2) at least 6 of the 8 /movies/ rows show the detail-page image", async () => {
     const { page, context } = await open("/movies/");
     try {
         await settleThumbnails(page);
@@ -212,7 +197,7 @@ knownBug("L3", "(t2) at least 6 of the 8 /movies/ rows show the detail-page imag
 
 // ---------------------------------------------------------- pagination (live L4/L5)
 
-knownBug("L4", "(t3) /torrents.php: scrolling appends /torrents/2/ (8 -> 16 rows), no End of results", async () => {
+test("(t3) /torrents.php: scrolling appends /torrents/2/ (8 -> 16 rows), no End of results", async () => {
     const { page, context } = await open("/torrents.php");
     try {
         assert.equal((await torrentHrefs(page)).length, 8);
@@ -290,7 +275,7 @@ test("(t4c) appended rows keep column alignment", async () => {
     }
 });
 
-knownBug("L5", "(t5) a page that returns 0 rows offers Load more, never End of results", async () => {
+test("(t5) a page that returns 0 rows offers Load more, never End of results", async () => {
     const { page, context } = await open("/tv/");
     try {
         let s;
@@ -312,7 +297,7 @@ knownBug("L5", "(t5) a page that returns 0 rows offers Load more, never End of r
 
 // ---------------------------------------------------------- modal (live L6)
 
-knownBug("L6", "(t6) modal badge shows the @version from the userscript header", async () => {
+test("(t6) modal badge shows the @version from the userscript header", async () => {
     const { page, context } = await open("/movies/");
     try {
         const badge = await page.evaluate(() => {

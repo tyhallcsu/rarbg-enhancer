@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.3.1] — 2026-12-06
+
+6.3.0 reported thumbnail and pagination fixes that were only verified against invented test pages; on rargb.to every thumbnail was broken and `/torrents.php` stopped after page 1. This release fixes them against markup captured from the real site.
+
+### Fixed
+- **Thumbnails**: loaded lazily from each torrent's detail page (max 3 concurrent requests, cached).
+- **Icons**: fallback icons are inline `data:` URLs; no more requests to the dead `dyncdn.me` host.
+- **Pagination**: `/torrents.php` pages through `/torrents/N/`; a page that returns zero rows shows "Load more" instead of "End of results".
+- **Version badge**: the modal reads its version from the script header (`GM_info`) instead of a hardcoded string.
+- **Hover sound**: no longer throws when the browser blocks playback without a user gesture.
+
+### Tests
+- The harness now uses live rargb.to captures (`test/fixtures/live`) and models a dead `dyncdn.me`; all 10 harness tests are enforced (`npm test`), plus colour, pager, thumbnail and UI suites in `npm run ci`.
+
 ## [Unreleased]
 
 ### Fixed

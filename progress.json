@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-06 13:56 MST",
-  "version": "6.3.0",
+  "updated": "2026-12-06 15:38 MST",
+  "version": "6.3.1",
   "lanes": [
     {
       "id": "harness",
@@ -111,6 +111,56 @@
       "status": "merged",
       "fixes": [],
       "notes": ""
+    },
+    {
+      "id": "thumbs-detail",
+      "title": "Thumbnails from detail pages, inline icons",
+      "emoji": "🖼️",
+      "branch": "fix/thumbs-detail-2026-12-06",
+      "pr": 90,
+      "status": "merged",
+      "fixes": [],
+      "notes": "Bug A; verified on live-captured fixtures"
+    },
+    {
+      "id": "pager-fix",
+      "title": "/torrents.php paging via /torrents/N/, empty-page handling",
+      "emoji": "📜",
+      "branch": "fix/pager-2026-12-06",
+      "pr": 89,
+      "status": "merged",
+      "fixes": [],
+      "notes": "Bug C; verified on live-captured fixtures"
+    },
+    {
+      "id": "version-sound",
+      "title": "Version badge from GM_info; hover sound gesture fix",
+      "emoji": "🔊",
+      "branch": "fix/version-sound-2026-12-06",
+      "pr": 88,
+      "status": "merged",
+      "fixes": [],
+      "notes": "validate-header rule added"
+    },
+    {
+      "id": "fold-review-tests",
+      "title": "Fold colour tests into the suite",
+      "emoji": "🧪",
+      "branch": "fix/fold-review-tests-2026-12-06",
+      "pr": 87,
+      "status": "merged",
+      "fixes": [],
+      "notes": ""
+    },
+    {
+      "id": "harness-honest",
+      "title": "Honest harness with live rargb.to fixtures",
+      "emoji": "🧪",
+      "branch": "fix/harness-honest-2026-12-06",
+      "pr": 91,
+      "status": "merged",
+      "fixes": [],
+      "notes": "Replaced invented fixtures; dead dyncdn.me modelled"
     }
   ],
   "roadmap": [
@@ -410,7 +460,8 @@
       "where": "setThumbnail ~L1767",
       "effect": "Thumbnails never swap in / blank",
       "lane": "thumbnails",
-      "status": "fixed"
+      "status": "fixed",
+      "notes": "verified on live-captured fixtures; live browser check pending"
     },
     {
       "id": "B",
@@ -418,7 +469,8 @@
       "where": "extractThumbnailSrc ~L1844",
       "effect": "Garbage image src on markup variance",
       "lane": "thumbnails",
-      "status": "fixed"
+      "status": "fixed",
+      "notes": "verified on live-captured fixtures; live browser check pending"
     },
     {
       "id": "C",
@@ -426,7 +478,8 @@
       "where": "Infinite scroll ~L994-1068",
       "effect": "Wrong next link on page 2+; pagination stops/skips/repeats",
       "lane": "pagination",
-      "status": "fixed"
+      "status": "fixed",
+      "notes": "verified on live-captured fixtures; live browser check pending"
     },
     {
       "id": "D",
