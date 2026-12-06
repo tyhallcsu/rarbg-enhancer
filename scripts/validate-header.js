@@ -96,6 +96,34 @@ function main() {
         }
     }
 
+    // 1d) no hardcoded version badges in UI HTML strings (must derive from GM_info)
+    const headerVersion = String(fields.version);
+    const badLits = [];
+    let inBlock = false;
+    source.split("\n").forEach((line, i) => {
+        const t = line.trim();
+        if (inBlock) {
+            if (t.includes("*/")) inBlock = false;
+            return;
+        }
+        if (t.startsWith("/*")) {
+            if (!t.includes("*/")) inBlock = true;
+            return;
+        }
+        if (t.startsWith("//") || t.startsWith("*")) return;
+        const code = line.replace(/\s\/\/\s.*$/, "");
+        const re = /["'>]v?\d+\.\d+\.\d+</g;
+        if (re.test(code)) badLits.push((i + 1) + ": " + t.slice(0, 100));
+        const re6 = /["'>]v6\.\d+\.\d+["'<]/g;
+        let m;
+        while ((m = re6.exec(code)) !== null) {
+            if (m[0].slice(1, -1) !== "v" + headerVersion) badLits.push((i + 1) + ": " + t.slice(0, 100));
+        }
+    });
+    if (badLits.length) {
+        fail(1, "hardcoded version literal in UI HTML string (derive from GM_info): " + badLits.join(" | "));
+    }
+
     // 2) parse check — userscripts use GM_* / unsafeWindow that won't resolve
     // in Node, but vm.Script's parse phase only needs syntactic validity.
     try {
