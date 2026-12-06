@@ -2268,13 +2268,15 @@ iframe#GM_config {
     }
 
     /**
-     * thumb-cache entry as a url list. v6.4 entries are [urls[], ts]; v6.3 entries are
-     * [url, ts] ("" = known miss) and read as a 1-item (or empty) list. undefined = unknown.
+     * thumb-cache entry as a url list. v6.4 entries are [urls[], ts]. v6.3 entries are
+     * [url, ts]: a known miss ("") stays an empty list, but a hit only kept one url of the
+     * page's gallery, so it reads as unknown and the detail page is re-resolved (and the
+     * entry rewritten in the v6.4 schema). undefined = unknown.
      */
     function hoverCacheList(cache, id) {
         const e = cache && id ? cache[id] : undefined;
         if (!Array.isArray(e)) return undefined;
-        if (typeof e[0] === "string") return e[0] ? [e[0]] : [];
+        if (typeof e[0] === "string") return e[0] ? undefined : [];
         if (Array.isArray(e[0])) return e[0].filter((u) => typeof u === "string" && u);
         return undefined;
     }
@@ -2614,6 +2616,8 @@ iframe#GM_config {
         preview: false,
         idx: 0,
         orig: "",
+        link: null,
+        origHref: "",
         x: 0,
         y: 0,
         raf: 0,
@@ -2746,10 +2750,14 @@ iframe#GM_config {
             preview,
             idx: 0,
             orig: img.getAttribute("src") || "",
+            // description gallery: the wrapping link follows the scrubbed image (as in v6.3.1)
+            link: scrub && isDesc ? img.closest("a[href]") : null,
+            origHref: "",
             x: e.clientX,
             y: e.clientY,
             suppressed: false,
         });
+        if (hoverState.link) hoverState.origHref = hoverState.link.getAttribute("href") || "";
         if (scrub) gallery.slice(1).forEach((u) => hoverPreload(hoverSmall(u)));
         if (preview) {
             hoverState.dwell = setTimeout(() => {
@@ -2763,10 +2771,21 @@ iframe#GM_config {
     function hoverLeave() {
         const img = hoverState.img;
         if (img && hoverState.scrub && hoverState.idx !== 0 && hoverState.orig) img.src = hoverState.orig;
+        if (hoverState.link && hoverState.origHref) hoverState.link.setAttribute("href", hoverState.origHref);
         hoverHidePreview(false);
         if (hoverState.bar) hoverState.bar.style.display = "none";
         if (hoverState.raf) cancelAnimationFrame(hoverState.raf);
-        Object.assign(hoverState, { img: null, gallery: null, scrub: false, preview: false, idx: 0, orig: "", raf: 0 });
+        Object.assign(hoverState, {
+            img: null,
+            gallery: null,
+            scrub: false,
+            preview: false,
+            idx: 0,
+            orig: "",
+            link: null,
+            origHref: "",
+            raf: 0,
+        });
     }
 
     function hoverSchedule() {
@@ -2790,7 +2809,15 @@ iframe#GM_config {
                 hoverState.idx = i;
                 const src = i === 0 ? hoverState.orig : hoverSmall(hoverState.gallery[i]);
                 const pre = hoverState.preloads.get(src);
-                if (src && (i === 0 || !pre || pre.ok !== false)) img.src = src;
+                const shown = src && (i === 0 || !pre || pre.ok !== false);
+                if (shown) img.src = src;
+                if (hoverState.link) {
+                    const href =
+                        i === 0 || !shown
+                            ? hoverState.origHref
+                            : hoverFullResChain(hoverState.gallery[i])[0] || hoverState.gallery[i];
+                    if (href) hoverState.link.setAttribute("href", href);
+                }
                 if (previewShown) hoverSetPreviewImage();
             }
             hoverRenderBar(r, n, i);

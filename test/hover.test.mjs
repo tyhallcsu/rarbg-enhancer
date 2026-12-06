@@ -55,7 +55,7 @@ test("gallery order: tmdb / thetvdb first, then screenshots in page order, dedup
     ]);
 });
 
-test("cache schema: v6.4 [urls[], ts] and v6.3 [url, ts] both read as lists", () => {
+test("cache schema: v6.4 [urls[], ts] reads as a list; v6.3 [url, ts] hits re-resolve", () => {
     const cache = {
         new: [["https://a/1.jpg", "https://a/2.jpg"], 5],
         newEmpty: [[], 6],
@@ -66,7 +66,8 @@ test("cache schema: v6.4 [urls[], ts] and v6.3 [url, ts] both read as lists", ()
     };
     assert.deepEqual(plain(hoverCacheList(cache, "new")), ["https://a/1.jpg", "https://a/2.jpg"]);
     assert.deepEqual(plain(hoverCacheList(cache, "newEmpty")), []);
-    assert.deepEqual(plain(hoverCacheList(cache, "old")), ["https://a/old.jpg"]);
+    // a v6.3 hit kept one url of the gallery: unknown, so the detail page is fetched again
+    assert.equal(hoverCacheList(cache, "old"), undefined);
     assert.deepEqual(plain(hoverCacheList(cache, "oldMiss")), [], "old known-miss stays a known miss");
     assert.equal(hoverCacheList(cache, "missing"), undefined);
     assert.equal(hoverCacheList(cache, "junk"), undefined);
