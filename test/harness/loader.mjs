@@ -2,15 +2,19 @@
 // Tampermonkey would: GM_* stubs + @require libs (local copies in test/vendor)
 // (resolved from the header) + the userscript, all in one function scope, injected at document-idle.
 //
-// Network policy: only the local fixture server is reachable. dyncdn.me image
-// URLs get a 1x1 PNG, except the designated broken thumbnail (404). Every other
-// external request is aborted, so tests never touch the internet.
+// Network policy (mirrors what the live site did on 2026-12-06, never the internet):
+//   https://rargb.to/*  -> proxied to the local fixture server, so the page runs under the
+//                          real origin and the script's same-origin fetches work
+//   dyncdn.me           -> 404 (the old RARBG CDN is dead)
+//   detail-page image hosts (IMAGE_HOSTS) -> a real 4x6 PNG; BROKEN_IMG_URL -> 404
+//   everything else     -> aborted
 import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { chromium } from "playwright";
-import { BROKEN_THUMB_ID } from "../fixtures/build-fixtures.mjs";
+import { PNG_4x6 } from "./png.mjs";
+import { BROKEN_IMG_URL } from "./server.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const USERSCRIPT = join(root, "rarbg-enhancer.user.js");
@@ -42,12 +46,23 @@ function loadRequires(userscript) {
     });
 }
 
-const PNG_1x1 = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-    "base64"
-);
+export const SITE_ORIGIN = "https://rargb.to";
 
-export const BROKEN_THUMB_URL_PART = `/mimages/${BROKEN_THUMB_ID}/`;
+/**
+ * Hosts the live detail pages load descrimg images from. thetvdb / lookmyimg /
+ * thumbsnap are in test/fixtures/live/rargb-detail-*.html; tmdb, ibb and orangepix
+ * were seen on other live detail pages the same day.
+ */
+export const IMAGE_HOSTS = [
+    "image.tmdb.org",
+    "artworks.thetvdb.com",
+    "lookmyimg.com",
+    "thumbsnap.com",
+    "i.ibb.co",
+    "orangepix.is",
+];
+
+const userscriptVersion = () => /^\/\/\s*@version\s+(\S+)/m.exec(readFileSync(USERSCRIPT, "utf8"))[1];
 
 const GM_STUBS = `
 (function () {
@@ -59,7 +74,9 @@ const GM_STUBS = `
     window.GM_listValues = function () { return Object.keys(store); };
     window.GM_download = function () {};
     window.GM_registerMenuCommand = function () {};
-    window.GM_info = { script: { name: "rarbg-enhancer (test harness)", version: "test" } };
+    // Tampermonkey fills GM_info from the script header; so does the harness.
+    window.GM_info = { script: { name: "rarbg-enhancer (test harness)", version: window.__GM_VERSION__ || "" },
+        scriptMetaStr: window.__GM_META__ || "" };
     window.GM_xmlhttpRequest = function (d) {
         var opts = { method: d.method || "GET", headers: d.headers || {}, body: d.data };
         fetch(d.url, opts).then(function (r) {
@@ -89,22 +106,31 @@ export async function launchBrowser() {
 }
 
 /**
- * Open a fixture page with the userscript injected.
+ * Open a fixture page with the userscript injected. `url` should be on SITE_ORIGIN;
+ * pass the local server's origin as `serverOrigin`.
  * @returns {{page, errors: string[], consoleErrors: string[], imageRequests: string[]}}
  */
-export async function openWithUserscript(browser, url, { gmPreset = {} } = {}) {
+export async function openWithUserscript(browser, url, { gmPreset = {}, serverOrigin } = {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const fixtureOrigin = new URL(url).origin;
     const imageRequests = [];
-    await context.route("**/*", (route) => {
+    await context.route("**/*", async (route) => {
         const req = route.request();
         const u = new URL(req.url());
-        if (u.origin === fixtureOrigin) return route.continue();
         if (u.protocol === "data:") return route.continue();
+        if (u.origin === SITE_ORIGIN) {
+            if (!serverOrigin) return route.abort("blockedbyclient");
+            const res = await route.fetch({ url: serverOrigin + u.pathname + u.search });
+            return route.fulfill({ response: res });
+        }
         if (/(^|\.)dyncdn\.me$/.test(u.hostname)) {
             imageRequests.push(req.url());
-            if (u.pathname.includes(BROKEN_THUMB_URL_PART)) return route.fulfill({ status: 404, body: "" });
-            return route.fulfill({ status: 200, contentType: "image/png", body: PNG_1x1 });
+            return route.fulfill({ status: 404, contentType: "text/plain", body: "" });
+        }
+        if (IMAGE_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith("." + h))) {
+            imageRequests.push(req.url());
+            if (req.url() === BROKEN_IMG_URL)
+                return route.fulfill({ status: 404, contentType: "text/plain", body: "" });
+            return route.fulfill({ status: 200, contentType: "image/png", body: PNG_4x6 });
         }
         return route.abort("blockedbyclient");
     });
@@ -116,9 +142,16 @@ export async function openWithUserscript(browser, url, { gmPreset = {} } = {}) {
         if (process.env.HARNESS_DEBUG) console.log(`[page:${m.type()}]`, m.text().slice(0, 300));
         if (m.type() === "error") consoleErrors.push(m.text());
     });
-    await page.addInitScript((preset) => {
-        window.__GM_PRESET__ = preset;
-    }, gmPreset);
+    const userscript = readFileSync(USERSCRIPT, "utf8");
+    const meta = /\/\/\s*==UserScript==[\s\S]*?==\/UserScript==/.exec(userscript)[0];
+    await page.addInitScript(
+        ({ preset, version, meta }) => {
+            window.__GM_PRESET__ = preset;
+            window.__GM_VERSION__ = version;
+            window.__GM_META__ = meta;
+        },
+        { preset: gmPreset, version: userscriptVersion(), meta }
+    );
     await page.goto(url, { waitUntil: "load" });
     // @run-at document-idle
     // Inline <script> runs synchronously on insertion; remove it right away (as
