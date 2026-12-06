@@ -4,13 +4,14 @@
 
 ## Current state — 2026-12-06
 
-- **Version**: `6.4.0` (release PR `release/v6.4.0`; merge pending at time of writing). `@name` carries no version (#41).
-- **6.4.0**: hover-scrub screenshot gallery in the Thumbnails column (PR #93, merged) plus high-resolution hover preview (tmdb `original`, Chevereto `.th` removal, imgbox `_o`, thumbsnap `/i/<id>.png` -> `/i/<id>.<ext>` -> `/s/` -> thumb). Settings `hoverScrub` / `hoverPreview`, default on. Description "MORE" images restored (same-origin fetch). Reviewer proof tests are folded into `test/hover.test.mjs`.
-- **Live verification**: 6.3.1 verified 2026-12-06 in a real browser on rargb.to (0 broken thumbnails across 1,275 rows, `/torrents.php` paging works); screenshot `test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg`. **Hover gallery live check: pending at time of writing** (scrub and preview on a real rargb.to page).
+- **Version**: `6.4.1` (release PR `release/v6.4.1`; merge pending at time of writing). `@name` carries no version (#41).
+- **6.4.1**: with "Hide rows below threshold" on, pages where filtering left nothing to scroll stuck on page 1 (live: 24 of 25 rows hidden). Auto-scroll assist now re-checks after infinite scroll starts, after each page and on resize, and shows a "Load more" status with the hidden-row count at its safety cap (fix PR #95, merged).
+- **6.4.0**: hover-scrub screenshot gallery in the Thumbnails column (PR #93) plus high-resolution hover preview. Settings `hoverScrub` / `hoverPreview`, default on.
+- **Live checks done (2026-12-06, rargb.to)**: 6.3.1 thumbnails and paging; 6.4.0 hover scrub, hover preview, segment bar and search pages. Screenshot `test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg`.
 - **How tests work**: `test/run.mjs` serves real rargb.to captures from `test/fixtures/live` through `test/harness/server.mjs`; `npm test` and `npm run test:strict` enforce all harness tests. `npm run ci` also runs `test:color`, `test:pager`, `test:thumbs`, `test:hover` and `test:ui`.
 - **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html). Claude artifact snapshot: [`docs/dashboard/artifact.html`](docs/dashboard/artifact.html).
 - **Open follow-ups**:
-  - Live-check the hover gallery and preview on rargb.to.
+  - 1,000-row scroll performance test after installing 6.4.1.
   - eslint `no-undef` warnings; fix them, then flip `no-undef` to `error`.
   - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
   - Feature issues #8-#11, #15-#25, #35, #45.
