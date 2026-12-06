@@ -1207,14 +1207,19 @@ iframe#GM_config {
                         });
 
                         function showEmptyPage(path) {
-                            if (document.querySelector(".rb-empty-page")) return;
-                            const m = /\/(\d+)\/?(?:\?|$)/.exec(String(path)) || /[?&]page=(\d+)/.exec(String(path));
-                            const link = document.createElement("a");
-                            link.href = path;
-                            link.textContent = "Page " + (m ? m[1] : "") + " returned no results \u2014 open it directly";
-                            addStatusRow("rb-empty-page", link);
-                            // also offer a manual retry
+                            // every empty result (including a manual retry that is still empty) must stop
+                            // scroll-triggered loading and re-offer the retry control; only the notice is deduped
                             infScroll.canLoad = false;
+                            if (!document.querySelector(".rb-empty-page")) {
+                                const m =
+                                    /\/(\d+)\/?(?:\?|$)/.exec(String(path)) || /[?&]page=(\d+)/.exec(String(path));
+                                const link = document.createElement("a");
+                                link.href = path;
+                                link.textContent =
+                                    "Page " + (m ? m[1] : "") + " returned no results \u2014 open it directly";
+                                addStatusRow("rb-empty-page", link);
+                            }
+                            // also offer a manual retry
                             showLoadMore();
                         }
 
