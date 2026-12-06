@@ -5,11 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.4.0] — 2026-12-06
+
+### Added
+
+- **Hover-scrub screenshot gallery** in the Thumbnails column: move the cursor left-right over a thumbnail to cycle through all of that torrent's screenshots; a segment bar shows the position.
+- **High-resolution hover preview**: a short hover opens a larger preview using full-size image URLs (tmdb `original`, Chevereto `.th` removal, imgbox `_o`, thumbsnap `/i/<id>.png` with `/s/` and thumbnail fallbacks).
+- Settings `hoverScrub` and `hoverPreview` (both default on), with toggles in the settings modal.
+
+### Fixed
+
+- Description "MORE" images restored: fetched same-origin instead of through `GM_fetch`, which hit Cloudflare.
+- Removed the undefined `endImageCycle` handler and the remote cursor image.
+- thumbsnap previews: thumbnails are `/t/<id>.<ext>` (160px crop) and `/i/<id>.<ext>` does not exist; the chain is now `/i/<id>.png`, `/i/<id>.<ext>`, `/s/<id>.<ext>`, then the thumbnail.
+
+### Verified live
+
+- v6.3.1 on rargb.to: 0 broken thumbnails across 1,275 rows; `/torrents.php` paging works (screenshot: `test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg`).
+
+### Tests
+
+- Reviewer proofs for the hover gallery (description link follows the scrubbed image, v6.3.x cached posters still scrub, no flicker on portrait-to-landscape) folded into `test/hover.test.mjs`.
+
 ## [6.3.1] — 2026-12-06
 
 6.3.0 reported thumbnail and pagination fixes that were only verified against invented test pages; on rargb.to every thumbnail was broken and `/torrents.php` stopped after page 1. This release fixes them against markup captured from the real site.
 
 ### Fixed
+
 - **Thumbnails**: loaded lazily from each torrent's detail page (max 3 concurrent requests, cached).
 - **Icons**: fallback icons are inline `data:` URLs; no more requests to the dead `dyncdn.me` host.
 - **Pagination**: `/torrents.php` pages through `/torrents/N/`; a page that returns zero rows shows "Load more" instead of "End of results".
@@ -17,11 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hover sound**: no longer throws when the browser blocks playback without a user gesture.
 
 ### Tests
+
 - The harness now uses live rargb.to captures (`test/fixtures/live`) and models a dead `dyncdn.me`; all 10 harness tests are enforced (`npm test`), plus colour, pager, thumbnail and UI suites in `npm run ci`.
 
 ## [Unreleased]
 
 ### Fixed
+
 - Restored matching for `proxyrarbg.to` and `unblockedrarbg.org` mirrors
   (explicit `@match` entries; the `@include` fallback now accepts
   `rarbg`/`rargb` anywhere within a hostname label).
@@ -29,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.3.0] — 2026-12-06
 
 ### Fixed
+
 - **Thumbnails**: `setThumbnail` used `onLoad` (never fired); now real `onload`/`onerror` with a big → small → icon fallback chain. `extractThumbnailSrc` parses `onmouseover` with a regex (single, double and escaped quotes, `data-src` and inline `<img>` fallbacks, URL-validated) instead of fixed char offsets. Adds `.com/i-1/` and `/1s/` host rules to the thumbnail path (#36).
 - **Pagination**: infinite scroll reads the next-page link from each newly loaded page instead of reusing page 1's pager positions, so it no longer skips, repeats or stops early; never loads a page twice; shows an "End of results" row; offers a "Load more" retry when a page fails. The append handler finds the File column from the appended page's header, handles every appended item, and adds thumbnails and DL/ML links to new rows immediately.
 - **Dependencies**: all `@require` libraries pinned to exact versions/commits on jsDelivr with `#sha256=` SRI; jQuery 3.4.0 → 3.7.1. The header validator rejects floating `@require` URLs.
@@ -36,12 +62,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Highlighter**: polling timers replaced by a single `MutationObserver` (#4); highlights are cleared on rows that no longer qualify when the threshold changes (#7).
 
 ### Added
+
 - Highlight colour is a 5-tier log-scale gradient with WCAG-based black/white text (#5, #6, #13) and a new colour-blind-safe "Palette" setting (#14).
 - Menu command "Toggle debug logging" (`rbhl_debug`) (#12).
 - Offline Playwright fixture harness: `npm test`, `npm run test:strict`, `npm run test:color`.
 - Status dashboard (`progress.json`, `npm run dashboard`, `docs/dashboard/`) and `.github/CODEOWNERS`.
 
 ### Changed
+
 - `// @name` no longer includes a version number (#41). Tampermonkey installs 6.3.0 as a new script one time; delete the old "…6.2.x" entry. Later updates install in place.
 - Console logging is off by default (gated by `rbhl_debug`); the `meta.rawmdb` wrapper is removed and metadata is read from `GM_info` (#37).
 - CI lints the userscript and runs the fixture tests.
@@ -49,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.8] — 2026-04-30
 
 ### Changed
+
 - **README hero image** is now an original screenshot of the floating
   Shadow-DOM settings modal open on a live `rargb.to` page, showing the
   live counter pills (rows / highlighted / hidden) and all toggle
@@ -69,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-version history has a single source of truth.
 
 ### Added
+
 - `@contributor Cisco` line in the userscript header — README's Credits
   block already credited Cisco for the original "add magnet link" idea,
   but the header didn't. Now consistent across both.
@@ -76,6 +106,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this release, useful as a checklist for future polish passes.
 
 ### Fixed
+
 - `docs/INSTALL.md` no longer points at issue [#34](https://github.com/tyhallcsu/rarbg-enhancer/issues/34)
   as "tracked for a redesign" — the legacy GM_config redesign actually
   shipped in v6.2.6 (closed via [#46](https://github.com/tyhallcsu/rarbg-enhancer/pull/46)).
@@ -83,6 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.7] — 2026-05-01
 
 ### Fixed
+
 - **Modal toggle switches stretched full-width across their row** —
   regression from v6.2.6's `<span class="switch">` → `<label class="switch">`
   swap. The CSS rule `.row label { flex: 1 1 auto; … }` was generic
@@ -107,6 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.6] — 2026-05-01
 
 ### Fixed
+
 - **Toggle switches in the modal weren't clickable** — only the row's text
   label forwarded clicks to the input. Clicking the visible switch element
   did nothing. Fix: changed the switch container from `<span class="switch">`
@@ -115,6 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selector still applies, so the styling is unchanged.
 
 ### Changed
+
 - **Legacy `GM_config` panel completely redesigned** to match the floating
   modal. Always-dark theme (no more `prefers-color-scheme` branch — the
   modal is always dark, the panel matches). Native checkboxes are now
@@ -129,12 +163,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inside the iframe.
 
 ### Added
+
 - Modal footer credits line: `by sharmanhall · github.com/tyhallcsu/rarbg-enhancer`,
   with both pieces linking to the repo.
 
 ## [6.2.5] — 2026-05-01
 
 ### Fixed
+
 - **FAB click + every modal control still didn't fire in v6.2.4** (re-opens
   and re-closes #42). The v6.2.4 hypothesis ("listener on shadow root vs
   document") was wrong. The actual constraint is stricter: under
@@ -154,6 +190,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Reset — all should respond.
 
 ### Changed
+
 - `unsafeWindow.__rbhlPanel` API extended:
   - `dispatchAction(action)` — handles `toggle` / `close` / `open-legacy` / `reset`
   - `dispatchSetting(key, value, isGmc)` — applies a highlighter or GM_config setting
@@ -163,6 +200,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `isOpen` / `refreshCounter` (unchanged).
 
 ### Notes
+
 - Three-version learning curve concluded: shadow-DOM event delegation under
   `@grant unsafeWindow` requires page-world handler registration. Documented
   in `~/.claude/skills/playwright-tampermonkey/SKILL.md` as a known gotcha.
@@ -170,6 +208,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.4] — 2026-05-01
 
 ### Fixed
+
 - **Floating ⚙ FAB still didn't fire on real user clicks in v6.2.3** (#42).
   The v6.2.3 fix moved the click handler from a per-element listener to a
   delegated listener on the shadow root — which fixed nothing. Empirical
@@ -190,6 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ctrl+/ still toggles, Esc still closes
 
 ### Notes
+
 - This is the third attempt at this bug (v6.2.2 wrong → v6.2.3 wrong → v6.2.4 right).
   The lesson is that shadow-DOM event delegation under `@grant unsafeWindow`
   needs document-level listeners + composedPath, not shadow-root-level
@@ -198,6 +238,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.3] — 2026-04-30
 
 ### Fixed
+
 - **Floating ⚙ button click was a no-op on first page load.** Verified live
   on `rargb.to/tv/` via Playwright: bootstrap completed and the FAB rendered
   with all panel children present, but the click listener bound directly to
@@ -214,6 +255,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on threshold change, SPA navigation, and transitional NaN seeder reads.
 
 ### Changed
+
 - **Settings modal redesigned end-to-end.** New card-style panel with:
   - Larger 52px gradient FAB with hover/active microinteractions
   - Real header with version badge + 30px circular × close button
@@ -227,10 +269,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Full settings…" button, the green ⚙ Script Settings navbar tab, or the
   Tampermonkey menu command.
 - Exposes `unsafeWindow.__rbhlPanel = { open, close, toggle, isOpen,
-  refreshCounter }` so external code (and the Mousetrap binding) can drive
+refreshCounter }` so external code (and the Mousetrap binding) can drive
   the modal.
 
 ### Added
+
 - Two image-host replacement rules ported from upstream
   [FarisHijazi/Rarbg-Enhancer-UserScript](https://github.com/FarisHijazi/Rarbg-Enhancer-UserScript)
   (commits `1dffea4`, `7504c39`, `841c35d`): `.com/i-1/` → `.com/1/`
@@ -242,8 +285,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.2] — 2026-04-30
 
 ### Fixed
+
 - **Auto-scroll stalls when rows are filtered out.** When `Hide rows below
-  threshold` removes enough rows that the remaining content is shorter than
+threshold` removes enough rows that the remaining content is shorter than
   the viewport (or the user is already past the new bottom), no scroll
   events fire and InfiniteScroll never advances. `RBHighlighter` now
   detects this after every pass and calls `infScroll.loadNextPage()`
@@ -253,6 +297,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exposed via `unsafeWindow.__infScroll` for the highlighter to poke.
 
 ### Changed
+
 - **Restyled the legacy `GM_config` settings panel** (closes #34). Replaced
   the one-line CSS string passed to `GM_config.init({ css })` with a
   ~110-line stylesheet that gives the panel a proper card container,
@@ -262,12 +307,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefixed so nothing leaks into the page itself.
 
 ### Added
+
 - New floating-modal toggle: **"Auto-scroll when filtered short"**
   (`rbhl_autoScrollAssist`, default `true`).
 
 ## [6.2.1] — 2026-04-30
 
 ### Added
+
 - Real demo screenshots and icons under `docs/screenshots/` and `docs/icons/`,
   imported from upstream
   [FarisHijazi/Rarbg-Enhancer-UserScript](https://github.com/FarisHijazi/Rarbg-Enhancer-UserScript)
@@ -278,6 +325,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo and its issues page.
 
 ### Changed
+
 - Fixed `@updateURL` and `@downloadURL` to point at the canonical raw URL of
   this repo (`tyhallcsu/rarbg-enhancer` on `main`). Previously pointed at a
   non-existent fork URL.
@@ -285,6 +333,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated `@namespace` to match the actual repo (`tyhallcsu/rarbg-enhancer`).
 
 ### Notes
+
 - Auto-update via `@updateURL` will not work while the repo is private —
   GitHub raw URLs require authentication for private repos. Re-install via
   the install link or make the repo public for transparent auto-updates.
@@ -292,13 +341,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [6.2.0] — 2026-04-30
 
 ### Added
+
 - **Seeder-based row highlighting** — ported from "RARBG Torrents – Dynamic Column Highlighting v5"
   by sharmanhall. Detects the seeder column dynamically by scanning for
   `.lista2t a[href*="seeders"]`, so it survives column reordering across mirrors.
 - **Hide rows below seeder threshold** — toggleable filter that hides any row whose
   seeder count is below the configured threshold. Uses a `data-rb-below` attribute
-  + CSS rule, so it composes cleanly with the enhancer's existing inline-style
-  hiding (search filter, hide-empty-torrents).
+  - CSS rule, so it composes cleanly with the enhancer's existing inline-style
+    hiding (search filter, hide-empty-torrents).
 - **Floating modal settings panel** — bottom-right ⚙ button opens a Shadow-DOM
   modal with controls for: highlight enable/disable, seeder threshold, highlight
   color, hide-below-threshold toggle, and shortcuts to existing enhancer toggles
@@ -311,6 +361,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Dependabot, issue + PR templates.
 
 ### Changed
+
 - Replaced the v5 highlighter's `setInterval(highlightTorrents, 1000)` polling
   with a `MutationObserver` attached to every `.lista2t > tbody`. A 3-second
   fallback interval engages only when no tbody is present at attach time.
@@ -320,6 +371,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bumped `@version` from `6.0.1` to `6.2.0`.
 
 ### Credits
+
 - v5 Dynamic Column Highlighting logic — sharmanhall ([greasyfork.org/scripts/493324](https://greasyfork.org/scripts/493324))
 - Original RARBG Enhancer 6 — Faris Hijazi
 - Additional code — darkred ([greasyfork.org/users/2160-darkred](https://greasyfork.org/en/users/2160-darkred))

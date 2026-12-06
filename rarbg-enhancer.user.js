@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RARBG Enhancer + Highlighter (Merged)
 // @namespace    https://github.com/tyhallcsu/rarbg-enhancer
-// @version      6.3.1
+// @version      6.4.0
 // @description  Fork of RARBG Enhancer 6 merged with the v5 Dynamic Column Highlighting script. Auto-solve CAPTCHA, infinite scroll, magnet shortcuts, thumbnails, image search links, plus seeder-based row highlighting, hide-below-threshold, and a floating modal settings panel.
 // @author       tyhallcsu
 // @contributor  Faris Hijazi (original author)
@@ -2315,7 +2315,19 @@ iframe#GM_config {
             /^(https?:\/\/)(?:thumbs|images)(\d*)\.imgbox\.com\/(.+)_t\.(jpe?g|png|gif|webp)(?=$|[?#])/i,
             "$1images$2.imgbox.com/$3_o.$4"
         );
-        if (on("thumbsnap.com")) full = full.replace(/^(https?:\/\/[^/]+)\/t\//i, "$1/i/");
+        if (on("thumbsnap.com")) {
+            // thumb /t/ID.ext is a 160px crop; the original is /i/ID.png (/i/ID.<ext> does not exist), /s/ID.<ext> is a 720px medium
+            const m = /^(https?:\/\/[^/]+)\/t\/([^/.?#]+)\.([a-z0-9]+)(?=$|[?#])/i.exec(url);
+            if (m) {
+                const chain = [
+                    m[1] + "/i/" + m[2] + ".png",
+                    m[1] + "/i/" + m[2] + "." + m[3],
+                    m[1] + "/s/" + m[2] + "." + m[3],
+                    url,
+                ];
+                return chain.filter((u, i) => chain.indexOf(u) === i);
+            }
+        }
         // rules ported from replaceAllImageHosts()
         if (on("imgprime.com")) full = full.replace("imga-", "").replace(".html", "").replace("/small/", "/big/").replace("/u/s/", "/u/b/");
         if (on("imagecurl.com")) full = full.replace("_thumb", "");
