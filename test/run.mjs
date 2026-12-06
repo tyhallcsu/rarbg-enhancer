@@ -147,7 +147,7 @@ test("(b1) scrolling appends page 2, 3, ... in order with no duplicate torrents"
 // The last page has no "next page" link, but the page-1 derived selector
 // "#pager_links > a:nth-child(2)" still matches its "1" link, so
 // InfiniteScroll's checkLastPage never fires and it requests page LAST+1.
-knownBug("C", "(b2) infinite scroll stops on the last page (never requests a page past it)", async () => {
+test("(b2) infinite scroll stops on the last page (never requests a page past it)", async () => {
     const { page, context } = await open();
     try {
         await scrollToEnd(page);

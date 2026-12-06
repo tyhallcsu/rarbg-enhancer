@@ -8,7 +8,7 @@
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/tyhallcsu/rarbg-enhancer" alt="License"></a>
     <img src="https://img.shields.io/badge/type-userscript-31b37d" alt="Type: userscript">
-    <img src="https://img.shields.io/badge/version-6.2.8-5965f2" alt="Version 6.2.8">
+    <img src="https://img.shields.io/badge/version-6.3.0-5965f2" alt="Version 6.3.0">
   </p>
 
   <p>
@@ -20,7 +20,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-6.2.8-green.svg)](rarbg-enhancer.user.js)
+[![Version](https://img.shields.io/badge/version-6.3.0-green.svg)](rarbg-enhancer.user.js)
 [![Install](https://img.shields.io/badge/install-userscript-orange.svg)](https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-supported-success.svg)](https://www.tampermonkey.net/)
 [![Violentmonkey](https://img.shields.io/badge/Violentmonkey-supported-success.svg)](https://violentmonkey.github.io/)
@@ -98,6 +98,8 @@ A userscript manager. Pick one:
 👉 **[Install rarbg-enhancer.user.js](https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js)**
 
 Your userscript manager will detect the file and prompt to install. Review the metadata block + `@require`d libraries and click **Install**.
+
+> **Upgrading to 6.3.0 (one-time)**: the script `@name` no longer carries a version number (#41), so Tampermonkey installs 6.3.0 as a **new** script. Delete the old "RARBG Enhancer + Highlighter (Merged) 6.2.x" entry afterwards to avoid running both. Later updates install in place.
 
 > **Auto-update**: the `@updateURL` / `@downloadURL` headers point at this repo's `main` branch raw URL. Tampermonkey will check for updates on its check interval (default: once a day) and apply them silently.
 
