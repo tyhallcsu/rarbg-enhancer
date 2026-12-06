@@ -4,16 +4,17 @@
 
 ## Current state — 2026-12-06
 
-- **Version on main**: `6.3.0` (after the release PR `release/v6.3.0` merges). `@name` no longer carries a version (#41); users delete the old "…6.2.x" entry once.
-- **All 10 lanes merged**: harness #85, pagination #81, thumbnails #76, deps-pin #77, mirror-compat #78, observer #79, highlight-color #80, debug-logs #82, ci-gates #83, dashboard #84 (plus CODEOWNERS #75). Bugs A-G are fixed.
-- **Test command**: `npm run test:strict` (11/11 enforced; `npm test` is now equivalent), plus `npm run test:color` (6/6).
-- **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html). A Claude artifact snapshot is at [`docs/dashboard/artifact.html`](docs/dashboard/artifact.html).
-- **Live mirrors are behind Cloudflare bot checks**, so fixtures (`test/fixtures/`) are the test source.
+- **Version**: `6.3.1` (release PR `release/v6.3.1`; merge pending at time of writing). `@name` carries no version (#41).
+- **What 6.3.0 got wrong**: it claimed thumbnail and pagination fixes, but the test fixtures were invented pages and the images were faked, so the tests passed while the real site stayed broken. On rargb.to every thumbnail was broken (list rows carry no thumbnail data; the fallback icon lived on the dead `dyncdn.me` CDN) and `/torrents.php` stopped after page 1 (its pager links `/torrents.php/N/` return a 0-row "Index page", which was also treated as "End of results").
+- **6.3.1 fixes**: thumbnails fetched from detail pages (lazy, max 3 concurrent, cached); inline `data:` icons; `/torrents.php` pages via `/torrents/N/`; empty page offers "Load more"; modal version badge read from the script header via `GM_info`; hover sound no longer throws (#87-#91).
+- **How tests work now**: `test/run.mjs` serves real rargb.to captures from `test/fixtures/live` (see its README) through `test/harness/server.mjs`, with `dyncdn.me` modelled as dead. `npm test` and `npm run test:strict` both enforce all 10 harness tests. `npm run ci` also runs `test:color`, `test:pager`, `test:thumbs` and `test:ui`.
+- **Live browser verification: pending at time of writing.** Fixes are verified on live-captured fixtures only; confirm in a real browser on rargb.to (thumbnails on `/movies/` and `/torrents.php`, scrolling past page 1) before calling them done.
+- **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html). Claude artifact snapshot: [`docs/dashboard/artifact.html`](docs/dashboard/artifact.html).
 - **Open follow-ups**:
-  - 4 eslint `no-undef` warnings (`checkbox` ~L980, `endImageCycle` ~L2097, `a` ~L3532); fix them, then flip `no-undef` to `error`.
+  - eslint `no-undef` warnings (`checkbox`, `endImageCycle`, `a`); fix them, then flip `no-undef` to `error`.
   - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
   - Feature issues #8-#11, #15-#25, #35, #45.
-- _Last updated: 2026-12-06 13:56 MST_
+- _Last updated: TIMESTAMP_
 
 ### Previous state — 2026-05-01 (historical)
 

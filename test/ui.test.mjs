@@ -1,9 +1,9 @@
-// Reviewer proofs for PR #88. Each test fails while the defect exists.
+// UI behaviour tests (folded in from the PR #88 reviewer proofs).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startServer } from "./harness/server.mjs";
-import { openWithUserscript } from "./harness/loader.mjs";
+import { openWithUserscript, SITE_ORIGIN } from "./harness/loader.mjs";
 
 let server;
 let browser;
@@ -26,7 +26,7 @@ after(async () => {
 // browser would allow playback. Before the PR, hovering a thumbnail called play()
 // (and a NotAllowedError would only have been a rejected promise, already caught now).
 test("D1: hovering a thumbnail plays the hover sound when the browser allows autoplay", async () => {
-    const { page, context } = await openWithUserscript(browser, server.origin + "/torrents.php");
+    const { page, context } = await openWithUserscript(browser, SITE_ORIGIN + "/torrents.php", { serverOrigin: server.origin });
     try {
         await page.evaluate(() => {
             window.__plays = 0;
