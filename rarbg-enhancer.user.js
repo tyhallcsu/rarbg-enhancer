@@ -2562,12 +2562,17 @@ iframe#GM_config {
         function getHighlightColor(n, threshold, max, baseHex, palette) {
             var tier = seederTier(n, threshold, max);
             var f = tier / (RB_TIERS - 1), bg;
-            if (palette === "colorblind") {
+            if (palette === "single") {
+                // Single-colour (untiered) mode: every highlighted row uses the configured colour.
+                bg = rgbToHex.apply(null, hexToRgb(baseHex));
+            } else if (palette === "colorblind") {
                 bg = RB_CB_STOPS[tier];
             } else {
                 var rgb = hexToRgb(baseHex), base = rgbToHsl(rgb[0], rgb[1], rgb[2]);
                 // pale (base) -> saturated mid-tone, same hue family, via HSL.
-                var hi = [base[0], Math.min(1, Math.max(base[1], 0.5) + 0.3), 0.36];
+                // Achromatic bases (grey/white) have no meaningful hue: stay grey, just darken.
+                var hiSat = base[1] < 0.05 ? base[1] : Math.min(1, Math.max(base[1], 0.5) + 0.3);
+                var hi = [base[0], hiSat, 0.36];
                 var c = hslToRgb.apply(null, lerpHsl(base, hi, f));
                 bg = rgbToHex(c[0], c[1], c[2]);
             }
@@ -2609,9 +2614,9 @@ iframe#GM_config {
             },
             get palette() {
                 var p = gv(KEYS.palette, DEFAULTS.palette);
-                return p === "colorblind" ? p : "default";
+                return p === "colorblind" || p === "single" ? p : "default";
             },
-            set palette(v) { sv(KEYS.palette, v === "colorblind" ? v : "default"); },
+            set palette(v) { sv(KEYS.palette, v === "colorblind" || v === "single" ? v : "default"); },
             get hideBelow() { return gv(KEYS.hideBelow, DEFAULTS.hideBelow); },
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
@@ -3067,8 +3072,8 @@ iframe#GM_config {
                 '      <input type="number" id="rbhl-threshold" min="0" step="1" data-key="threshold"></div>',
                 '    <div class="row"><label for="rbhl-color">Highlight color</label>',
                 '      <input type="color" id="rbhl-color" data-key="color"></div>',
-                '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">colorblind = blue-to-yellow</span></label>',
-                '      <select id="rbhl-palette" data-key="palette"><option value="default">Default</option><option value="colorblind">Colorblind-safe</option></select></div>',
+                '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">single = one colour, no tiers; colorblind = blue-to-yellow</span></label>',
+                '      <select id="rbhl-palette" data-key="palette"><option value="default">Default</option><option value="colorblind">Colorblind-safe</option><option value="single">Single colour</option></select></div>',
                 '    <div class="row"><label for="rbhl-hideBelow">Hide rows below threshold<span class="sub">remove low-seed rows from view</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
