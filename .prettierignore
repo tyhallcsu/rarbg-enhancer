@@ -3,3 +3,5 @@ dist/
 build/
 *.min.js
 rarbg-enhancer.user.js
+test/vendor/
+test/fixtures/*.html

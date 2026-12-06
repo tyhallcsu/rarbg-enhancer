@@ -20,10 +20,13 @@
         "format": "prettier --write \"**/*.{js,json,md,yml,yaml}\"",
         "format:check": "prettier --check \"**/*.{js,json,md,yml,yaml}\"",
         "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
-        "ci": "npm run validate && npm run lint"
+        "ci": "npm run validate && npm run lint",
+        "test": "node test/run.mjs",
+        "test:strict": "node test/run.mjs --strict"
     },
     "devDependencies": {
         "eslint": "^10.16.0",
+        "playwright-core": "1.58.0",
         "prettier": "^3.10.1"
     },
     "engines": {

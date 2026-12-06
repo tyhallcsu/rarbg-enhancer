@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<!-- SYNTHETIC FIXTURE: minimal torrent detail page. The server substitutes {{ID}} and {{HASH}}.
+     Only what the userscript's magnet/download fetch looks for: a[href^="magnet:"] and a[href^="/download.php"]. -->
+<html>
+<head><meta charset="utf-8"><title>RARBG Fixture - torrent {{ID}}</title></head>
+<body>
+<table class="lista"><tbody>
+<tr><td class="header2">Torrent:</td><td class="lista"><a href="/download.php?id={{ID}}&amp;f=fixture-{{ID}}.torrent">fixture-{{ID}}.torrent</a></td></tr>
+<tr><td class="header2">Magnet:</td><td class="lista"><a href="magnet:?xt=urn:btih:{{HASH}}&amp;dn=fixture-{{ID}}">magnet</a></td></tr>
+</tbody></table>
+</body>
+</html>
