@@ -1,6 +1,3 @@
-// prettier-ignore
-var meta = {
-    rawmdb: function () {
 // ==UserScript==
 // @name         RARBG Enhancer + Highlighter (Merged) 6.2.8
 // @namespace    https://github.com/tyhallcsu/rarbg-enhancer
@@ -58,42 +55,60 @@ var meta = {
 // @include      /^https?:\/\/([a-z0-9-]+\.)*[a-z0-9-]*(rarbg|rargb)[a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z]{2,63}(:\d+)?\/.*$/
 // @noframes
 // ==/UserScript==
-    }
-};
 
 /* Per-version history lives in CHANGELOG.md (Keep-a-Changelog format).
  * This file is the single deliverable; CHANGELOG.md is the source of truth
  * for what changed when. The original "Merged build 6.2.0" notes that used
  * to live here are preserved in the v6.2.0 entry of CHANGELOG.md. */
 
-if (meta.rawmdb && meta.rawmdb.toString && (meta.rawmdb = meta.rawmdb.toString())) {
-    var kv,
-        row = /\/\/\s+@(\S+)\s+(.+)/g;
-    while ((kv = row.exec(meta.rawmdb)) !== null) {
-        if (meta[kv[1]]) {
-            if (typeof meta[kv[1]] == "string") meta[kv[1]] = [meta[kv[1]]];
-            meta[kv[1]].push(kv[2]);
-        } else meta[kv[1]] = kv[2];
-    }
-}
-meta.window = this;
+// Mirror list used as the GM_config "mirrors" default. Must mirror the @match
+// lines in the ==UserScript== header above exactly (each "https://host/*" becomes
+// "https://host/"); scripts/validate-header.js enforces this.
+const INCLUDES = [
+    "https://rarbg.to/",
+    "https://www.rarbg.to/",
+    "https://rarbgproxy.to/",
+    "https://www.rarbgproxy.to/",
+    "https://rarbgmirror.com/",
+    "https://www.rarbgmirror.com/",
+    "https://rarbgget.org/",
+    "https://www.rarbgget.org/",
+    "https://rarbg2018.org/",
+    "https://www.rarbg2018.org/",
+    "https://rargb.to/",
+    "https://www.rargb.to/",
+    "https://rarbgunblock.com/",
+    "https://www.rarbgunblock.com/",
+    "https://proxyrarbg.org/",
+    "https://www.proxyrarbg.org/",
+    "https://rarbgaccess.org/",
+    "https://www.rarbgaccess.org/",
+    "https://rarbg.is/",
+    "https://www.rarbg.is/",
+    "https://rarbggo.to/",
+    "https://www.rarbggo.to/",
+    "https://proxyrarbg.to/",
+    "https://www.proxyrarbg.to/",
+    "https://unblockedrarbg.org/",
+    "https://www.unblockedrarbg.org/",
+];
 if (typeof unsafeWindow === "undefined") {
     var unsafeWindow = window;
 }
-unsafeWindow.scriptMetas = unsafeWindow.scriptMetas || [];
-if (meta.hasOwnProperty("nodups")) {
-    if (new Set(unsafeWindow.scriptMetas.map((meta) => meta.namespace + meta.name)).has(meta.namespace + meta.name)) {
-        console.warn(
-            "Another script is trying to execute but @nodups is set. Stopping execution.\n",
-            meta.namespace + meta.name
-        );
-        throw new Error(
-            "Another script is trying to execute but @nodups is set. Stopping execution.\n" + meta.namespace + meta.name
-        );
-    }
+// Debug logging: off by default; toggle via the "Rarbg options" modal (Debug section)
+// or the userscript menu ("Toggle debug logging"). Both write "rbhl_debug".
+const debug = !!GM_getValue("rbhl_debug", false);
+function dlog(...a) {
+    if (debug) console.log(...a);
 }
-unsafeWindow.scriptMetas.push(meta);
-console.log("Script:", meta.name, "meta:", meta);
+if (typeof GM_registerMenuCommand !== "undefined") {
+    GM_registerMenuCommand("Toggle debug logging", () => {
+        const next = !GM_getValue("rbhl_debug", false);
+        GM_setValue("rbhl_debug", next);
+        alert("Debug logging " + (next ? "enabled" : "disabled") + ". Reload the page to apply.");
+    });
+}
+dlog("Script:", typeof GM_info !== "undefined" && GM_info.script ? GM_info.script.name : "rarbg-enhancer");
 
 // AddColumn() and add magnetLinks() code taken from:      https://greasyfork.org/en/scripts/23493-rarbg-torrent-and-magnet-links/code
 
@@ -225,7 +240,6 @@ const SearchEngines = {
     },
 };
 
-const debug = false; // debugmode (setting this to false will disable the console logging)
 
 // main
 (function () {
@@ -493,10 +507,7 @@ const debug = false; // debugmode (setting this to false will disable the consol
             },
             mirrors: {
                 label: "mirrors",
-                default: []
-                    .concat(meta.match || [])
-                    .map((m) => m.replace(/\/\*$/, "/"))
-                    .join("\n"),
+                default: INCLUDES.join("\n"),
                 title: "",
                 type: "textarea",
             },
@@ -577,6 +588,15 @@ const debug = false; // debugmode (setting this to false will disable the consol
                 type: "checkbox",
                 title: "Removes the row of the torrent that has no magnet link or download link",
             },
+            // (#12) Verbose debug logging. Mirrors the "rbhl_debug" value that the
+            // "Toggle debug logging" menu command also writes; synced on open/save.
+            debugLogging: {
+                label: "debug logging (verbose console output)",
+                default: false,
+                type: "checkbox",
+                title: "Log verbose debug output to the browser console. The page reloads on save.",
+                section: "Debug",
+            },
         },
         events: {
             // (#46 follow-up) Inject a discoverable × close button into the
@@ -584,6 +604,11 @@ const debug = false; // debugmode (setting this to false will disable the consol
             // the bottom for keyboard / muscle memory; this just makes the
             // close action discoverable from the top.
             open: function (doc) {
+                // (#12) Reflect the live debug flag (the menu command may have changed it).
+                try {
+                    var dbgBox = doc && doc.getElementById("GM_config_field_debugLogging");
+                    if (dbgBox) dbgBox.checked = !!GM_getValue("rbhl_debug", false);
+                } catch (e) {}
                 try {
                     if (!doc || doc.getElementById("rbhl-legacy-close")) return;
                     var header = doc.getElementById("GM_config_header") || doc.querySelector(".config_header");
@@ -624,6 +649,9 @@ const debug = false; // debugmode (setting this to false will disable the consol
             save: function (values) {
                 // All the values that aren't saved are passed to this function
                 // for (i in values) alert(values[i]);
+                try {
+                    GM_setValue("rbhl_debug", !!GM_config.get("debugLogging"));
+                } catch (e) {}
                 location.reload();
             },
         },
@@ -1082,7 +1110,7 @@ iframe#GM_config {
                         };
 
                         if (!nextPagePath()) {
-                            console.log("[infiniteScroll] no next page link found, not enabling infinite scroll");
+                            if (debug) console.log("[infiniteScroll] no next page link found, not enabling infinite scroll");
                             return;
                         }
 
@@ -1098,7 +1126,7 @@ iframe#GM_config {
                             checkLastPage: false,
                             scrollThreshold: 600,
                         };
-                        console.log("infinitescroll options:", infscrollOptions);
+                        if (debug) console.log("infinitescroll options:", infscrollOptions);
                         const infScroll = new InfiniteScroll(container, infscrollOptions);
 
                         // Expose for RBHighlighter.ensureScrollable() — when our
@@ -1241,7 +1269,7 @@ iframe#GM_config {
             }
 
             (function onLoad() {
-                console.log("loaded");
+                dlog("loaded");
                 document.body.onclick = null; // remove annoying click listeners
 
                 // remove annoying search description
@@ -1282,7 +1310,7 @@ iframe#GM_config {
                     mirrorsTab.innerText = "Switch to mirror site:";
 
                     function openAllMirrors() {
-                        console.log("opening all mirrors");
+                        dlog("opening all mirrors");
 
                         for (const hostnames of mirrorsTab.querySelectorAll("option.mirrors-option")) {
                             window.open(extractUrlFromMirrorHost(hostnames), "_blank");
@@ -1299,7 +1327,7 @@ iframe#GM_config {
                     mirrorsSelect.onchange = function () {
                         if (!this.value) return;
 
-                        console.log("this:", this);
+                        dlog("this:", this);
 
                         if (this.value === "Open ALL mirrors") {
                             openAllMirrors();
@@ -1400,7 +1428,7 @@ iframe#GM_config {
                 for (const x of document.querySelectorAll(
                     '[style*="2147483647"], a[href*="https://s4yxaqyq95.com/"]'
                 )) {
-                    console.debug("removed redirect element:", x);
+                    if (debug) console.debug("removed redirect element:", x);
                     x.remove();
                 }
             });
@@ -1466,7 +1494,7 @@ iframe#GM_config {
                 )
             )
                 .then((promises) => {
-                    console.log("SUCCESSFULLY converted image urls to base64", promises);
+                    dlog("SUCCESSFULLY converted image urls to base64", promises);
                 })
                 .finally(function (promises) {
                     const rows = document.querySelectorAll("table > tbody > tr.lista2");
@@ -1512,9 +1540,9 @@ iframe#GM_config {
 
         // binding each key to a category
         // then you can change categories by pressing that key (like "m" for (M)ovie)
-        console.group("Binding keys to categories:");
+        if (debug) console.group("Binding keys to categories:");
         for (const [key, catName] of Object.entries(catKeyMap)) {
-            console.log(`"${key}": "${catName}"`);
+            dlog(`"${key}": "${catName}"`);
             Mousetrap.bind(key, function (e) {
                 const catCode = catCodeMap[catName].join(";");
 
@@ -1528,7 +1556,7 @@ iframe#GM_config {
                 }
             });
         }
-        console.groupEnd();
+        if (debug) console.groupEnd();
     })();
 
     function addThumbnailColumn(cell, torrent, row) {
@@ -1705,7 +1733,7 @@ iframe#GM_config {
             "ig"
         );
 
-        console.debug(
+        if (debug) console.debug(
             "regex:",
             regex,
             "\nconverted query:",
@@ -2070,7 +2098,7 @@ iframe#GM_config {
             if (codeToCatMap.hasOwnProperty(categoryCode)) {
                 return codeToCatMap[categoryCode];
             } else {
-                if (debug) console.debug("Unkown category:", categoryCode);
+                dlog("Unkown category:", categoryCode);
             }
         }
 
@@ -2081,7 +2109,7 @@ iframe#GM_config {
         } catch (e) {
             if (debug) console.warn("unable to get category", searchLink);
         }
-        if (debug) console.debug("search url:", searchLink.href);
+        dlog("search url:", searchLink.href);
         searchLink.classList.add("search");
         searchLink.target = "_blank";
 
@@ -2151,7 +2179,7 @@ iframe#GM_config {
                             for (const a of doc.querySelectorAll(".js-modal-url")) {
                                 let urls = [];
                                 if (!a.querySelector("img")) {
-                                    console.log("a.js-modal-url has no image", a);
+                                    dlog("a.js-modal-url has no image", a);
 
                                     // If it's not an image URL, attempt to fetch images from the webpage
                                     urls = await GM_fetch(a.href)
@@ -2171,7 +2199,7 @@ iframe#GM_config {
                                             return [];
                                         });
                                 } else {
-                                    console.log("a.js-modal-url has an image", a);
+                                    dlog("a.js-modal-url has an image", a);
                                     urls = [...a.querySelectorAll("img")].map((img) => img.src);
                                 }
                                 urls.forEach((url) => {
@@ -2249,7 +2277,7 @@ iframe#GM_config {
                                 var [src, href] = img.srcs[index];
                                 img.src = src;
                                 img.closest("a").href = href;
-                                console.log("Updated image to", src);
+                                dlog("Updated image to", src);
                                 replaceAllImageHosts([img]);
                             }
                         }
@@ -2342,7 +2370,7 @@ iframe#GM_config {
         const searchEngineValue = GM_config.get("ImageSearchEngine");
         if (SearchEngines.hasOwnProperty(searchEngineValue)) {
             searchEngine = SearchEngines[searchEngineValue];
-            console.log("search engine:", searchEngineValue, searchEngine);
+            dlog("search engine:", searchEngineValue, searchEngine);
         } else {
             searchEngine = SearchEngines.google;
             console.warn(`Search engine ${searchEngineValue} does not exist, falling back to ${searchEngine.name}`);
@@ -2350,7 +2378,7 @@ iframe#GM_config {
     }
 
     function downloadAllTorrents() {
-        console.log("downloadAllTorrents()");
+        dlog("downloadAllTorrents()");
         const visibleTorrentAnchors = document.querySelectorAll(
             'body > table:nth-child(6) > tbody > tr > td:nth-child(2) > div > table > tbody > tr:nth-child(1) > td > table.lista2t > tbody > tr.lista2 .torrent-dl:not([style*="display: none;"])'
         );
@@ -2562,7 +2590,7 @@ iframe#GM_config {
             if (!link.href.startsWith("magnet:")) {
                 if (debug) console.log("actually addMouseoverListener()", link);
                 const tUrl = link.getAttribute("data-href");
-                console.log("fetching ", tUrl);
+                dlog("fetching ", tUrl);
 
                 var xhr = new XMLHttpRequest();
                 xhr.open("GET", tUrl, true); // XMLHttpRequest.open(method, url, async)
@@ -2587,7 +2615,7 @@ iframe#GM_config {
                     if (retrievedLink) {
                         link.href = retrievedLink.href;
                         link.magnetHref = retrievedLink.href;
-                        console.debug("retrievedLink.href", retrievedLink.href);
+                        if (debug) console.debug("retrievedLink.href", retrievedLink.href);
                         if (openAfterFetching) {
                             window.open(link.href, "_blank");
                         }
@@ -2657,7 +2685,7 @@ iframe#GM_config {
     // so they cannot collide with GM_config's keys.
     // =========================================================================
     (function RBHighlighter() {
-        var DEBUG = false;
+        var DEBUG = debug;
         var KEYS = {
             enabled: "rbhl_enabled",
             threshold: "rbhl_threshold",
@@ -3766,7 +3794,7 @@ function replaceImageHostImageWithOriginal(imgCommonUrl, replaceMethod, imgs = n
             : (src) => Object.entries(replaceMethod).reduce((acc, [k, v]) => acc.replace(k, v), src); // if object
 
     if (imgs.length === 0) {
-        console.debug("no images found for", imgCommonUrl);
+        if (debug) console.debug("no images found for", imgCommonUrl);
         return imgs;
     }
 
@@ -3789,7 +3817,7 @@ function replaceImageHostImageWithOriginal(imgCommonUrl, replaceMethod, imgs = n
 
 function matchSite(siteRegex) {
     const result = location.href.match(siteRegex);
-    if (result) console.debug("Site matched regex: " + siteRegex);
+    if (result && debug) console.debug("Site matched regex: " + siteRegex);
     return result;
 }
 

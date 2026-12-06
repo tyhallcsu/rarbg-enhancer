@@ -79,6 +79,23 @@ function main() {
         fail(1, "unpinned @require (no version/sha, or uses /master/): " + unpinned.join(", "));
     }
 
+    // 1c) INCLUDES (GM_config "mirrors" default) must mirror the @match list
+    const incStart = source.indexOf("const INCLUDES = [");
+    if (incStart !== -1) {
+        const incEnd = source.indexOf("];", incStart);
+        const body = source.slice(incStart + "const INCLUDES = ".length, incEnd + 1);
+        const expected = [].concat(fields.match || []).map((m) => m.replace(/\/\*$/, "/"));
+        let actual;
+        try {
+            actual = vm.runInNewContext(body);
+        } catch (e) {
+            fail(1, "INCLUDES is not a plain array literal: " + e.message);
+        }
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+            fail(1, "INCLUDES does not mirror the @match list (expected " + JSON.stringify(expected) + ")");
+        }
+    }
+
     // 2) parse check — userscripts use GM_* / unsafeWindow that won't resolve
     // in Node, but vm.Script's parse phase only needs syntactic validity.
     try {
