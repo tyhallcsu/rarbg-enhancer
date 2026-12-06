@@ -2629,6 +2629,7 @@ iframe#GM_config {
         boxImg: null,
         preloads: new Map(), // small url -> { ok: undefined | true | false }
         fullResolved: new Map(), // gallery url -> full-res url that loaded
+        frozen: null, // img inline size styles to restore after a scrub
     };
 
     /** remember a torrent's image list on its img (thumbnail or description image) */
@@ -2758,7 +2759,10 @@ iframe#GM_config {
             suppressed: false,
         });
         if (hoverState.link) hoverState.origHref = hoverState.link.getAttribute("href") || "";
-        if (scrub) gallery.slice(1).forEach((u) => hoverPreload(hoverSmall(u)));
+        if (scrub) {
+            hoverFreezeBox(img);
+            gallery.slice(1).forEach((u) => hoverPreload(hoverSmall(u)));
+        }
         if (preview) {
             hoverState.dwell = setTimeout(() => {
                 hoverState.dwell = 0;
@@ -2771,6 +2775,13 @@ iframe#GM_config {
     function hoverLeave() {
         const img = hoverState.img;
         if (img && hoverState.scrub && hoverState.idx !== 0 && hoverState.orig) img.src = hoverState.orig;
+        if (img && hoverState.frozen) {
+            const f = hoverState.frozen;
+            img.style.width = f.width;
+            img.style.height = f.height;
+            img.style.boxSizing = f.boxSizing;
+            img.style.objectFit = f.objectFit;
+        }
         if (hoverState.link && hoverState.origHref) hoverState.link.setAttribute("href", hoverState.origHref);
         hoverHidePreview(false);
         if (hoverState.bar) hoverState.bar.style.display = "none";
@@ -2785,7 +2796,29 @@ iframe#GM_config {
             link: null,
             origHref: "",
             raf: 0,
+            frozen: null,
         });
+    }
+
+    /**
+     * Pin the img to its current rendered box while scrubbing. Gallery images differ in aspect
+     * ratio (portrait poster, landscape screenshots); without this the img would shrink out from
+     * under the cursor, fire mouseout, restore the poster, re-enter and swap again (flicker loop).
+     */
+    function hoverFreezeBox(img) {
+        const w = img.offsetWidth;
+        const h = img.offsetHeight;
+        if (!w || !h) return;
+        hoverState.frozen = {
+            width: img.style.width,
+            height: img.style.height,
+            boxSizing: img.style.boxSizing,
+            objectFit: img.style.objectFit,
+        };
+        img.style.boxSizing = "border-box";
+        img.style.width = w + "px";
+        img.style.height = h + "px";
+        img.style.objectFit = "contain";
     }
 
     function hoverSchedule() {
