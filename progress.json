@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-06 15:38 MST",
-  "version": "6.3.1",
+  "updated": "2026-12-06 16:20 MST",
+  "version": "6.4.0",
   "lanes": [
     {
       "id": "harness",
@@ -161,6 +161,26 @@
       "status": "merged",
       "fixes": [],
       "notes": "Replaced invented fixtures; dead dyncdn.me modelled"
+    },
+    {
+      "id": "hover-gallery",
+      "title": "Hover-scrub screenshot gallery + high-res preview",
+      "emoji": "🎞️",
+      "branch": "feat/hover-gallery-2026-12-06",
+      "pr": 93,
+      "status": "merged",
+      "fixes": [],
+      "notes": "Merged as e84adfd"
+    },
+    {
+      "id": "release-6.4.0",
+      "title": "Release v6.4.0",
+      "emoji": "🚀",
+      "branch": "release/v6.4.0",
+      "pr": null,
+      "status": "pr-open",
+      "fixes": [],
+      "notes": "thumbsnap full-res chain, live screenshot, README refresh"
     }
   ],
   "roadmap": [
@@ -451,6 +471,14 @@
       "priority": "low",
       "status": "done",
       "wave": 2
+    },
+    {
+      "id": "hover-gallery",
+      "title": "Hover-scrub screenshot gallery + high-res preview",
+      "issue": null,
+      "priority": "medium",
+      "status": "done",
+      "wave": 1
     }
   ],
   "bugs": [

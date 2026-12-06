@@ -8,7 +8,7 @@
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/tyhallcsu/rarbg-enhancer" alt="License"></a>
     <img src="https://img.shields.io/badge/type-userscript-31b37d" alt="Type: userscript">
-    <img src="https://img.shields.io/badge/version-6.3.1-5965f2" alt="Version 6.3.1">
+    <img src="https://img.shields.io/badge/version-6.4.0-5965f2" alt="Version 6.4.0">
   </p>
 
   <p>
@@ -20,7 +20,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-6.3.1-green.svg)](rarbg-enhancer.user.js)
+[![Version](https://img.shields.io/badge/version-6.4.0-green.svg)](rarbg-enhancer.user.js)
 [![Install](https://img.shields.io/badge/install-userscript-orange.svg)](https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-supported-success.svg)](https://www.tampermonkey.net/)
 [![Violentmonkey](https://img.shields.io/badge/Violentmonkey-supported-success.svg)](https://violentmonkey.github.io/)
@@ -62,6 +62,14 @@ The headline UX of this fork (see hero image above). Click the bottom-right gree
 ### Adds thumbnails to torrent rows
 ![Adding thumbnails](docs/screenshots/Screenshot_thumbnails-before-after.gif)
 
+Posters and screenshots are loaded lazily from each torrent's detail page (a few requests at a time) and cached, so revisiting a list is fast. Rows with no image show an icon.
+
+### Hover gallery
+Move the cursor left-right across a thumbnail to scrub through all of that torrent's screenshots; a segment bar shows which one you are on. Rest the cursor for a moment and a larger, high-resolution preview opens. Both behaviours can be switched off in the settings panel (`hoverScrub`, `hoverPreview`; on by default).
+
+### Live check on rargb.to
+![v6.3.1 on rargb.to /movies/ with thumbnails visible](test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg)
+
 ### Image search links — fetch description thumbnails + extra Google Images
 ![Extra thumbnails](docs/screenshots/extra_thumbnails.gif)
 
@@ -99,7 +107,7 @@ A userscript manager. Pick one:
 
 Your userscript manager will detect the file and prompt to install. Review the metadata block + `@require`d libraries and click **Install**.
 
-> **Upgrading to 6.3.0 (one-time)**: the script `@name` no longer carries a version number (#41), so Tampermonkey installs 6.3.0 as a **new** script. Delete the old "RARBG Enhancer + Highlighter (Merged) 6.2.x" entry afterwards to avoid running both. Later updates install in place.
+> **Install / update note**: since 6.3.0 the script is named "RARBG Enhancer + Highlighter (Merged)" (no version number in `@name`, #41), so Tampermonkey installs it as a **new** script. Delete any old "RARBG Enhancer + Highlighter (Merged) 6.2.x" entry once to avoid running both. Later updates install in place.
 
 > **Auto-update**: the `@updateURL` / `@downloadURL` headers point at this repo's `main` branch raw URL. Tampermonkey will check for updates on its check interval (default: once a day) and apply them silently.
 
@@ -143,6 +151,8 @@ Inherited from the upstream enhancer:
 - `=` / `-` — increment/decrement thumbnail image size
 
 ## Supported mirrors
+
+Tested on rargb.to (list, category and search pages). Other mirrors below are matched by the script but are not individually tested.
 
 The userscript declares explicit `@match` rules for these hosts (each also with `www.`):
 
@@ -216,6 +226,10 @@ npm run ci             # what GitHub Actions runs
 - Check that the `infiniteScrolling` setting is on (settings modal).
 - Reload the page; if the mirror showed a Cloudflare/CAPTCHA check, solve it in the tab first.
 - Still broken? [Open an issue](https://github.com/tyhallcsu/rarbg-enhancer/issues) with the mirror URL and the browser console log.
+
+**Thumbnails or pagination break**
+
+- If thumbnails or pagination break, open an issue with the page URL and a console screenshot.
 
 **Thumbnails are blank**
 

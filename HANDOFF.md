@@ -4,17 +4,17 @@
 
 ## Current state — 2026-12-06
 
-- **Version**: `6.3.1` (release PR `release/v6.3.1`; merge pending at time of writing). `@name` carries no version (#41).
-- **What 6.3.0 got wrong**: it claimed thumbnail and pagination fixes, but the test fixtures were invented pages and the images were faked, so the tests passed while the real site stayed broken. On rargb.to every thumbnail was broken (list rows carry no thumbnail data; the fallback icon lived on the dead `dyncdn.me` CDN) and `/torrents.php` stopped after page 1 (its pager links `/torrents.php/N/` return a 0-row "Index page", which was also treated as "End of results").
-- **6.3.1 fixes**: thumbnails fetched from detail pages (lazy, max 3 concurrent, cached); inline `data:` icons; `/torrents.php` pages via `/torrents/N/`; empty page offers "Load more"; modal version badge read from the script header via `GM_info`; hover sound no longer throws (#87-#91).
-- **How tests work now**: `test/run.mjs` serves real rargb.to captures from `test/fixtures/live` (see its README) through `test/harness/server.mjs`, with `dyncdn.me` modelled as dead. `npm test` and `npm run test:strict` both enforce all 10 harness tests. `npm run ci` also runs `test:color`, `test:pager`, `test:thumbs` and `test:ui`.
-- **Live browser verification: pending at time of writing.** Fixes are verified on live-captured fixtures only; confirm in a real browser on rargb.to (thumbnails on `/movies/` and `/torrents.php`, scrolling past page 1) before calling them done.
+- **Version**: `6.4.0` (release PR `release/v6.4.0`; merge pending at time of writing). `@name` carries no version (#41).
+- **6.4.0**: hover-scrub screenshot gallery in the Thumbnails column (PR #93, merged) plus high-resolution hover preview (tmdb `original`, Chevereto `.th` removal, imgbox `_o`, thumbsnap `/i/<id>.png` -> `/i/<id>.<ext>` -> `/s/` -> thumb). Settings `hoverScrub` / `hoverPreview`, default on. Description "MORE" images restored (same-origin fetch). Reviewer proof tests are folded into `test/hover.test.mjs`.
+- **Live verification**: 6.3.1 verified 2026-12-06 in a real browser on rargb.to (0 broken thumbnails across 1,275 rows, `/torrents.php` paging works); screenshot `test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg`. **Hover gallery live check: pending at time of writing** (scrub and preview on a real rargb.to page).
+- **How tests work**: `test/run.mjs` serves real rargb.to captures from `test/fixtures/live` through `test/harness/server.mjs`; `npm test` and `npm run test:strict` enforce all harness tests. `npm run ci` also runs `test:color`, `test:pager`, `test:thumbs`, `test:hover` and `test:ui`.
 - **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html). Claude artifact snapshot: [`docs/dashboard/artifact.html`](docs/dashboard/artifact.html).
 - **Open follow-ups**:
-  - eslint `no-undef` warnings (`checkbox`, `endImageCycle`, `a`); fix them, then flip `no-undef` to `error`.
+  - Live-check the hover gallery and preview on rargb.to.
+  - eslint `no-undef` warnings; fix them, then flip `no-undef` to `error`.
   - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
   - Feature issues #8-#11, #15-#25, #35, #45.
-- _Last updated: 2026-12-06 15:40 MST_
+- _Last updated: 2026-12-06 16:20 MST_
 
 ### Previous state — 2026-05-01 (historical)
 
