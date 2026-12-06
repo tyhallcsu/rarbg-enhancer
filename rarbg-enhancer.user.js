@@ -2562,28 +2562,41 @@ iframe#GM_config {
         }
 
         // ---- main pass -------------------------------------------------------
+        // Every row this module touches is tagged OWNED_ATTR so the stale-clear
+        // step below only ever undoes the highlighter's own work (#7). If a
+        // row's inline background was ever painted by us it also carries
+        // INLINE_BG_ATTR, and only then is the inline style removed.
+        var OWNED_ATTR = "data-rb-owned";
+        var INLINE_BG_ATTR = "data-rb-inline-bg";
         var passQueued = false;
+        function clearStaleHighlights() {
+            var owned = document.querySelectorAll("tr[" + OWNED_ATTR + "]");
+            owned.forEach(function (r) {
+                r.removeAttribute("data-rb-hl");
+                r.removeAttribute("data-rb-below");
+                r.removeAttribute(OWNED_ATTR);
+            });
+            var painted = document.querySelectorAll("[" + INLINE_BG_ATTR + "]");
+            painted.forEach(function (el) {
+                el.style.removeProperty("background-color");
+                el.style.removeProperty("background");
+                el.removeAttribute(INLINE_BG_ATTR);
+            });
+        }
         function highlightTorrents() {
             passQueued = false;
             ensureStyle();
 
-            // (#7) Make every pass idempotent. Wipe both attributes off ALL
-            // rows in the document first, then re-tag based on current settings.
-            // This prevents stale data-rb-hl / data-rb-below from leaking when
-            // the user changes threshold mid-session, when SPA navigation swaps
-            // pages without a full reload, or when transitional renders briefly
-            // produce NaN seeder values.
-            var allRows = document.querySelectorAll("tr.lista2");
-            allRows.forEach(function (r) {
-                if (r.hasAttribute("data-rb-hl")) r.removeAttribute("data-rb-hl");
-                if (r.hasAttribute("data-rb-below")) r.removeAttribute("data-rb-below");
-            });
+            // (#7) Make every pass idempotent: undo everything the previous pass
+            // set (attributes + any marked inline background) before re-tagging
+            // from current settings, so lowering/raising the threshold or
+            // toggling hideBelow un-highlights rows that no longer qualify.
+            clearStaleHighlights();
 
             var rows = document.querySelectorAll(".lista2t > tbody > tr.lista2");
             if (!rows.length) return;
 
-            // Master switch off -> nothing more to do; attributes are already
-            // wiped above.
+            // Master switch off -> nothing more to do; stale state is cleared.
             if (!settings.enabled) {
                 return;
             }
@@ -2601,25 +2614,17 @@ iframe#GM_config {
 
             rows.forEach(function (row) {
                 var cell = row.cells[col];
-                if (!cell) {
-                    row.removeAttribute("data-rb-hl");
-                    row.removeAttribute("data-rb-below");
-                    return;
-                }
+                if (!cell) return;
                 var n = parseInt(cell.textContent.trim(), 10);
                 var meets = !isNaN(n) && n >= threshold;
                 if (meets) {
-                    if (row.getAttribute("data-rb-hl") !== "1") row.setAttribute("data-rb-hl", "1");
-                    if (row.hasAttribute("data-rb-below")) row.removeAttribute("data-rb-below");
+                    row.setAttribute(OWNED_ATTR, "1");
+                    row.setAttribute("data-rb-hl", "1");
                     hl++;
-                } else {
-                    if (row.hasAttribute("data-rb-hl")) row.removeAttribute("data-rb-hl");
-                    if (hideBelow) {
-                        if (row.getAttribute("data-rb-below") !== "1") row.setAttribute("data-rb-below", "1");
-                        hidden++;
-                    } else if (row.hasAttribute("data-rb-below")) {
-                        row.removeAttribute("data-rb-below");
-                    }
+                } else if (hideBelow) {
+                    row.setAttribute(OWNED_ATTR, "1");
+                    row.setAttribute("data-rb-below", "1");
+                    hidden++;
                 }
             });
 
@@ -2692,57 +2697,67 @@ iframe#GM_config {
         function schedulePass() {
             if (passQueued) return;
             passQueued = true;
-            // Coalesce mutation bursts (infinite scroll appends ~25 rows in one tick).
-            (window.requestAnimationFrame || window.setTimeout)(highlightTorrents, 16);
+            // Coalesce mutation bursts (infinite scroll appends ~25 rows in one
+            // tick) into a single pass on the next animation frame.
+            if (typeof window.requestAnimationFrame === "function") {
+                window.requestAnimationFrame(highlightTorrents);
+            } else {
+                setTimeout(highlightTorrents, 100);
+            }
         }
 
-        // ---- observer (preferred) + interval (fallback) ---------------------
+        // ---- single MutationObserver (#4) -----------------------------------
+        // Replaces the v5-era setInterval polling. One observer on document.body
+        // (childList + subtree) re-runs the pass only when tr.lista2 rows are
+        // added (infinite-scroll appends, SPA page swaps, late table render).
+        // Our own pass only flips attributes, so it never re-triggers itself.
         var observer = null;
-        var intervalId = null;
+        function nodeHasTorrentRow(node) {
+            if (!node || node.nodeType !== 1) return false;
+            if (node.matches && node.matches("tr.lista2")) return true;
+            return !!(node.querySelector && node.querySelector("tr.lista2"));
+        }
+        function mutationsAddRows(mutations) {
+            for (var i = 0; i < mutations.length; i++) {
+                var added = mutations[i].addedNodes;
+                for (var j = 0; j < added.length; j++) {
+                    if (nodeHasTorrentRow(added[j])) return true;
+                }
+            }
+            return false;
+        }
         function attachObserver() {
-            // Watch the results-table tbody. Multiple .lista2t tables can exist
-            // (e.g. multi-section pages); attach to all of them.
-            var tbodies = document.querySelectorAll(".lista2t > tbody");
-            if (!tbodies.length) return false;
-            observer = new MutationObserver(function () { schedulePass(); });
-            tbodies.forEach(function (tb) {
-                observer.observe(tb, { childList: true, subtree: false });
+            if (observer || !document.body) return !!observer;
+            observer = new MutationObserver(function (mutations) {
+                if (mutationsAddRows(mutations)) schedulePass();
             });
+            observer.observe(document.body, { childList: true, subtree: true });
             return true;
         }
-        function startFallbackInterval() {
-            if (intervalId) return;
-            // Slower than v5's 1000ms because it's only the safety net.
-            intervalId = setInterval(highlightTorrents, 3000);
+
+        // Bounded bootstrap retry: if the results table isn't in the DOM yet,
+        // try a few more passes (max 20 x 250ms = 5s), then stop. The observer
+        // covers anything that renders later.
+        var BOOT_RETRY_MAX = 20;
+        var BOOT_RETRY_MS = 250;
+        function bootRetry(tries) {
+            if (document.querySelector(".lista2t > tbody > tr.lista2")) {
+                schedulePass();
+                return;
+            }
+            if (tries >= BOOT_RETRY_MAX) return;
+            setTimeout(function () { bootRetry(tries + 1); }, BOOT_RETRY_MS);
         }
 
         function bootstrap() {
             ensureStyle();
+            attachObserver();
             highlightTorrents();
-            if (!attachObserver()) {
-                startFallbackInterval();
-                // Try again later — tbody might appear after document-idle.
-                var retries = 0;
-                var retryId = setInterval(function () {
-                    retries++;
-                    if (attachObserver()) {
-                        clearInterval(retryId);
-                        // Keep the fallback interval too — cheap insurance against
-                        // SPA-style page swaps that detach the tbody.
-                    } else if (retries >= 10) {
-                        clearInterval(retryId);
-                    }
-                }, 1500);
-            }
-            // Re-run when the page URL changes without a full reload (some mirrors
-            // do client-side pagination).
-            var lastHref = location.href;
-            setInterval(function () {
-                if (location.href !== lastHref) {
-                    lastHref = location.href;
-                    schedulePass();
-                }
-            }, 2000);
+            if (!document.querySelector(".lista2t > tbody > tr.lista2")) bootRetry(0);
+            // Client-side navigation without new rows (rare): re-run on history
+            // events instead of polling location.href.
+            window.addEventListener("popstate", schedulePass);
+            window.addEventListener("hashchange", schedulePass);
         }
 
         // Expose a tiny handle so the floating modal can apply settings live.
