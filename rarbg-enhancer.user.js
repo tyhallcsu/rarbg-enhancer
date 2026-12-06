@@ -2672,7 +2672,9 @@ iframe#GM_config {
             color: "#c0edc8",
             hideBelow: false,
             autoScrollAssist: true,
-            palette: "default",
+            // Tiering is opt-in (issue #13); out of the box every highlighted row
+            // uses the single configured colour (issue #5: #c0edc8).
+            palette: "single",
         };
 
         // @@color-begin
@@ -2800,9 +2802,9 @@ iframe#GM_config {
             },
             get palette() {
                 var p = gv(KEYS.palette, DEFAULTS.palette);
-                return p === "colorblind" || p === "single" ? p : "default";
+                return p === "colorblind" || p === "single" || p === "default" ? p : DEFAULTS.palette;
             },
-            set palette(v) { sv(KEYS.palette, v === "colorblind" || v === "single" ? v : "default"); },
+            set palette(v) { sv(KEYS.palette, v === "colorblind" || v === "single" || v === "default" ? v : DEFAULTS.palette); },
             get hideBelow() { return gv(KEYS.hideBelow, DEFAULTS.hideBelow); },
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
@@ -3321,8 +3323,8 @@ iframe#GM_config {
                 '      <input type="number" id="rbhl-threshold" min="0" step="1" data-key="threshold"></div>',
                 '    <div class="row"><label for="rbhl-color">Highlight color</label>',
                 '      <input type="color" id="rbhl-color" data-key="color"></div>',
-                '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">single = one colour, no tiers; colorblind = blue-to-yellow</span></label>',
-                '      <select id="rbhl-palette" data-key="palette"><option value="default">Default</option><option value="colorblind">Colorblind-safe</option><option value="single">Single colour</option></select></div>',
+                '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">single = one colour (default); tiered = shade by seeders; colorblind = blue-to-yellow</span></label>',
+                '      <select id="rbhl-palette" data-key="palette"><option value="single">Single colour</option><option value="default">Tiered (same hue)</option><option value="colorblind">Tiered colorblind-safe</option></select></div>',
                 '    <div class="row"><label for="rbhl-hideBelow">Hide rows below threshold<span class="sub">remove low-seed rows from view</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
@@ -3452,7 +3454,7 @@ iframe#GM_config {
                         hl.settings.enabled = true;
                         hl.settings.threshold = 100;
                         hl.settings.color = "#c0edc8";
-                        hl.settings.palette = "default";
+                        hl.settings.palette = "single";
                         hl.settings.hideBelow = false;
                         hl.settings.autoScrollAssist = true;
                         syncFromSettings();
