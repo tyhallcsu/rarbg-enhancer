@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   ci:
-    name: lint + validate
+    name: validate + lint + test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -31,3 +31,26 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Detect Playwright
+        id: pw
+        run: |
+          if node -e 'const p=require("./package.json");process.exit((p.devDependencies||{}).playwright||(p.devDependencies||{})["@playwright/test"]?0:1)'; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache Playwright browsers
+        if: steps.pw.outputs.needed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright chromium
+        if: steps.pw.outputs.needed == 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Test
+        run: npm run test --if-present

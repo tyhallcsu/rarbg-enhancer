@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Restored matching for `proxyrarbg.to` and `unblockedrarbg.org` mirrors
+  (explicit `@match` entries; the `@include` fallback now accepts
+  `rarbg`/`rargb` anywhere within a hostname label).
+
 ## [6.2.8] — 2026-04-30
 
 ### Changed
