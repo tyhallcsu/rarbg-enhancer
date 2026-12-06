@@ -82,3 +82,15 @@ test("default cap is 2000", () => {
     assert.equal(thumbCacheGet(c, "0"), undefined);
     assert.equal(thumbCacheGet(c, "2004"), "");
 });
+
+test("cache stores [urls[], ts]; get returns the first url and still reads v6.3 [url, ts] entries", () => {
+    const c = {};
+    thumbCacheSet(c, "1", ["https://a/1.jpg", "https://a/2.jpg"], 5, 10);
+    thumbCacheSet(c, "2", "https://a/single.jpg", 6, 10);
+    thumbCacheSet(c, "3", [], 7, 10);
+    assert.deepEqual(JSON.parse(JSON.stringify(c["1"])), [["https://a/1.jpg", "https://a/2.jpg"], 5]);
+    assert.deepEqual(JSON.parse(JSON.stringify(c["2"])), [["https://a/single.jpg"], 6]);
+    assert.equal(thumbCacheGet(c, "1"), "https://a/1.jpg");
+    assert.equal(thumbCacheGet(c, "3"), "");
+    assert.equal(thumbCacheGet({ old: ["https://a/old.jpg", 1] }, "old"), "https://a/old.jpg");
+});

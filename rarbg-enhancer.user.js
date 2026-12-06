@@ -577,6 +577,18 @@ const SearchEngines = {
                 title: "play sound when hovering over thumbnail",
                 default: true,
             },
+            hoverScrub: {
+                label: "hoverScrub",
+                type: "checkbox",
+                title: "move the cursor across a thumbnail to flip through all of the torrent's description images",
+                default: true,
+            },
+            hoverPreview: {
+                label: "hoverPreview",
+                type: "checkbox",
+                title: "show a large full-resolution preview next to the cursor while hovering a thumbnail",
+                default: true,
+            },
             // blocking
             "block Movies": {
                 label: "block Movies",
@@ -1477,6 +1489,8 @@ iframe#GM_config {
                 }
             })();
 
+            if (isOnIndexPage) initHoverGallery();
+
             observeDocument((target) => {
                 if (isOnIndexPage) {
                     for (const tbodyEl of tbodyEls) {
@@ -2209,15 +2223,22 @@ iframe#GM_config {
         return { small: url, big: url.replace(/\.th\.(jpe?g|png|gif|webp)(?=$|[?#])/i, ".$1") };
     }
 
-    /** cache lookup: url string, "" for a known miss, undefined when unknown */
+    /**
+     * cache lookup: first url, "" for a known miss, undefined when unknown.
+     * Entries are [urls[], ts] (v6.4 schema) or [url, ts] (v6.3 schema, read as a 1-item list).
+     */
     function thumbCacheGet(cache, id) {
         const e = cache && id ? cache[id] : undefined;
-        return Array.isArray(e) && typeof e[0] === "string" ? e[0] : undefined;
+        if (!Array.isArray(e)) return undefined;
+        if (typeof e[0] === "string") return e[0];
+        if (Array.isArray(e[0])) return e[0].find((u) => typeof u === "string" && u) || "";
+        return undefined;
     }
 
-    /** cache insert; evicts the oldest entries (by timestamp) beyond cap. Mutates and returns cache */
-    function thumbCacheSet(cache, id, url, ts, cap) {
-        cache[id] = [url, ts];
+    /** cache insert (url string or url list); evicts the oldest entries (by timestamp) beyond cap. Mutates and returns cache */
+    function thumbCacheSet(cache, id, urls, ts, cap) {
+        const list = Array.isArray(urls) ? urls.filter((u) => typeof u === "string" && u) : urls ? [urls] : [];
+        cache[id] = [list, ts];
         const keys = Object.keys(cache);
         const max = cap || THUMB_CACHE_CAP;
         if (keys.length > max) {
@@ -2227,6 +2248,101 @@ iframe#GM_config {
         return cache;
     }
     // @@thumb-end
+
+    // ---- hover gallery helpers (pure; unit-tested in test/hover.test.mjs) ----------------
+    // @@hover-begin
+    const HOVER_POSTER_HOSTS = /(^|\.)(image\.tmdb\.org|artworks\.thetvdb\.com)$/i;
+
+    /** gallery order for detail-page image urls: http(s) only, deduped, tmdb/thetvdb posters first, rest in page order */
+    function hoverOrderUrls(urls) {
+        const seen = new Set();
+        const posters = [];
+        const rest = [];
+        for (const u of urls || []) {
+            if (typeof u !== "string" || !/^https?:\/\//i.test(u) || seen.has(u)) continue;
+            seen.add(u);
+            const m = u.match(/^https?:\/\/([^/:?#]+)/i);
+            (m && HOVER_POSTER_HOSTS.test(m[1]) ? posters : rest).push(u);
+        }
+        return posters.concat(rest);
+    }
+
+    /**
+     * thumb-cache entry as a url list. v6.4 entries are [urls[], ts]; v6.3 entries are
+     * [url, ts] ("" = known miss) and read as a 1-item (or empty) list. undefined = unknown.
+     */
+    function hoverCacheList(cache, id) {
+        const e = cache && id ? cache[id] : undefined;
+        if (!Array.isArray(e)) return undefined;
+        if (typeof e[0] === "string") return e[0] ? [e[0]] : [];
+        if (Array.isArray(e[0])) return e[0].filter((u) => typeof u === "string" && u);
+        return undefined;
+    }
+
+    /** which of n images the cursor is over: the element's width split into n equal bands */
+    function hoverIndexFromX(x, left, width, n) {
+        if (!(n > 1) || !(width > 0)) return 0;
+        const i = Math.floor((x - left) / (width / n));
+        return Math.min(n - 1, Math.max(0, isFinite(i) ? i : 0));
+    }
+
+    /**
+     * full-resolution candidates for an image url, best first, ending with the url itself
+     * (so a wrong guess degrades to the image we already know loads).
+     */
+    function hoverFullResChain(url) {
+        if (!url || typeof url !== "string") return [];
+        const out = [];
+        const tmdb = /^(https?:\/\/image\.tmdb\.org\/t\/p\/)[^/]+\//i;
+        if (tmdb.test(url)) {
+            for (const size of ["original", "w780", "w500"]) out.push(url.replace(tmdb, "$1" + size + "/"));
+            return out.filter((u, i) => out.indexOf(u) === i);
+        }
+        let host = "";
+        try {
+            host = new URL(url).hostname.toLowerCase();
+        } catch (e) {
+            return [url];
+        }
+        const on = (h) => host === h || host.endsWith("." + h);
+        let full = url
+            // Chevereto hosts (lookmyimg, orangepix, ...): name.th.ext / name.md.ext -> name.ext
+            .replace(/\.(th|md)\.(jpe?g|png|gif|webp)(?=$|[?#])/i, ".$2");
+        // imgbox: thumbsN|imagesN.imgbox.com/aa/bb/ID_t.ext -> imagesN.imgbox.com/aa/bb/ID_o.ext
+        full = full.replace(
+            /^(https?:\/\/)(?:thumbs|images)(\d*)\.imgbox\.com\/(.+)_t\.(jpe?g|png|gif|webp)(?=$|[?#])/i,
+            "$1images$2.imgbox.com/$3_o.$4"
+        );
+        if (on("thumbsnap.com")) full = full.replace(/^(https?:\/\/[^/]+)\/t\//i, "$1/i/");
+        // rules ported from replaceAllImageHosts()
+        if (on("imgprime.com")) full = full.replace("imga-", "").replace(".html", "").replace("/small/", "/big/").replace("/u/s/", "/u/b/");
+        if (on("imagecurl.com")) full = full.replace("_thumb", "");
+        if (on("22pixx.xyz"))
+            full = full.replace("/os/", "/o/").replace("/s/", "/i/").replace("/rs/", "/r/").replace("/as/", "/a/");
+        if (on("trueimg.xyz")) full = full.replace("/s/", "/b/");
+        full = full
+            .replace("/tn/t", "/tn/i")
+            .replace("/images/small/", "/images/big/")
+            .replace("/upload/small/", "/upload/big/")
+            .replace(".com/i-1/", ".com/1/")
+            .replace("/1s/", "/1/");
+        if (full !== url) out.push(full);
+        out.push(url);
+        return out;
+    }
+
+    /** preview box position: right/below the cursor, flipped left/up near edges, clamped inside the viewport */
+    function hoverPlace(x, y, w, h, vw, vh, gap) {
+        const g = gap == null ? 16 : gap;
+        let left = x + g;
+        if (left + w > vw) left = x - g - w;
+        let top = y + g;
+        if (top + h > vh) top = y - g - h;
+        left = Math.max(0, Math.min(left, vw - w));
+        top = Math.max(0, Math.min(top, vh - h));
+        return { left: Math.round(left), top: Math.round(top) };
+    }
+    // @@hover-end
 
     const thumbState = {
         cache: null,
@@ -2280,16 +2396,19 @@ iframe#GM_config {
         return "";
     }
 
-    function thumbApply(img, url) {
-        if (!url) {
+    /** apply a detail-page image list (or a single url) to a Thumbnails-column img */
+    function thumbApply(img, urls) {
+        const list = Array.isArray(urls) ? urls : urls ? [urls] : [];
+        if (!list.length) {
             img.setAttribute("data-thumb-detail", "none");
             img.setAttribute("data-thumb-state", "none");
             return;
         }
-        const sizes = thumbSizes(url);
+        const sizes = thumbSizes(list[0]);
         img.setAttribute("data-thumb-detail", "done");
         img.setAttribute("smallSrc", sizes.small);
         img.setAttribute("bigSrc", sizes.big);
+        hoverAttach(img, list);
         setThumbnail(img);
     }
 
@@ -2311,7 +2430,7 @@ iframe#GM_config {
                 return;
             }
             const id = thumbTorrentId(href) || new URL(href).pathname;
-            const cached = thumbCacheGet(thumbCache(), id);
+            const cached = hoverCacheList(thumbCache(), id);
             if (cached !== undefined) {
                 thumbApply(img, cached);
                 return;
@@ -2350,18 +2469,45 @@ iframe#GM_config {
             img.setAttribute("data-thumb-state", "icon");
             return;
         }
+        thumbRequest(job.href, job.id, (urls) => (urls === null ? thumbFail(img) : thumbApply(img, urls)));
+    }
+
+    /**
+     * Resolve a torrent's detail-page image list through the shared cache + queue
+     * (max 3 same-origin fetches, 429/403 backoff). cb(urls[]) - [] when the page has none -
+     * or cb(null) on a transient failure. Concurrent requests for one torrent share a fetch.
+     */
+    function thumbRequest(href, id, cb) {
+        const cached = hoverCacheList(thumbCache(), id);
+        if (cached !== undefined) {
+            cb(cached);
+            return;
+        }
         if (Date.now() < thumbState.pausedUntil) {
-            thumbFail(img);
+            cb(null);
             return;
         }
-        const waiting = thumbState.inflight.get(job.id);
+        const waiting = thumbState.inflight.get(id);
         if (waiting) {
-            waiting.push(img);
+            waiting.push(cb);
             return;
         }
-        thumbState.inflight.set(job.id, [img]);
-        thumbState.queue.push(job);
+        thumbState.inflight.set(id, [cb]);
+        thumbState.queue.push({ href, id });
         thumbPump();
+    }
+
+    /** promise form of thumbRequest for a /torrent/...html href */
+    function thumbRequestList(href) {
+        let id = thumbTorrentId(href);
+        if (!id) {
+            try {
+                id = new URL(href, location.href).pathname;
+            } catch (e) {
+                return Promise.resolve(null);
+            }
+        }
+        return new Promise((resolve) => thumbRequest(href, id, resolve));
     }
 
     function thumbPump() {
@@ -2379,15 +2525,22 @@ iframe#GM_config {
         }
     }
 
-    function thumbFinish(id, fn) {
-        const imgs = thumbState.inflight.get(id) || [];
+    /** hand urls (list, or null = transient failure) to every waiter for this torrent */
+    function thumbFinish(id, urls) {
+        const cbs = thumbState.inflight.get(id) || [];
         thumbState.inflight.delete(id);
-        imgs.forEach(fn);
+        for (const cb of cbs) {
+            try {
+                cb(urls);
+            } catch (e) {
+                if (debug) console.warn("thumb waiter failed", e);
+            }
+        }
     }
 
     function thumbAbortQueue() {
         const pending = thumbState.queue.splice(0);
-        pending.forEach((job) => thumbFinish(job.id, thumbFail));
+        pending.forEach((job) => thumbFinish(job.id, null));
     }
 
     async function thumbRun(job) {
@@ -2396,23 +2549,24 @@ iframe#GM_config {
             res = await fetch(job.href, { credentials: "same-origin" });
         } catch (e) {
             if (debug) console.warn("detail thumb fetch failed", job.href, e);
-            thumbFinish(job.id, thumbFail);
+            thumbFinish(job.id, null);
             return;
         }
         if (res.status === 429 || res.status === 403 || res.status >= 500) {
             // back off: stop the queue for 60s and fail everything pending, never retry in a loop
             thumbState.pausedUntil = Date.now() + 60000;
             dlog("detail thumb: HTTP", res.status, "- pausing thumbnail fetches for 60s");
-            thumbFinish(job.id, thumbFail);
+            thumbFinish(job.id, null);
             thumbAbortQueue();
             return;
         }
         if (!res.ok) {
-            if (res.status === 404 || res.status === 410) thumbCacheStore(job.id, "");
-            thumbFinish(job.id, res.status === 404 || res.status === 410 ? (i) => thumbApply(i, "") : thumbFail);
+            const gone = res.status === 404 || res.status === 410;
+            if (gone) thumbCacheStore(job.id, []);
+            thumbFinish(job.id, gone ? [] : null);
             return;
         }
-        let url = "";
+        let urls = [];
         try {
             const doc = new DOMParser().parseFromString(await res.text(), "text/html");
             // A 200 that is not a detail page (threat-defence redirect, captcha, login wall) is
@@ -2420,13 +2574,13 @@ iframe#GM_config {
             if (/threat_defence/i.test(res.url || "") || doc.querySelector("#solve_string")) {
                 thumbState.pausedUntil = Date.now() + 60000;
                 dlog("detail thumb: threat-defence page - pausing thumbnail fetches for 60s");
-                thumbFinish(job.id, thumbFail);
+                thumbFinish(job.id, null);
                 thumbAbortQueue();
                 return;
             }
             if (!doc.querySelector('img.descrimg, a[href^="magnet:"], a[href*="download.php"]')) {
                 dlog("detail thumb: response is not a detail page", job.href);
-                thumbFinish(job.id, thumbFail);
+                thumbFinish(job.id, null);
                 return;
             }
             let imgs = doc.querySelectorAll("td.lista img.descrimg");
@@ -2439,14 +2593,312 @@ iframe#GM_config {
                     cands.push(new URL(s, job.href).href);
                 } catch (e) {}
             });
-            url = thumbPickCandidate(cands.filter((u) => !BLACKLISTED_IMG_URLS.has(u)));
+            // every candidate, poster first then screenshots (the hover gallery scrubs through them)
+            urls = hoverOrderUrls(cands.filter((u) => !BLACKLISTED_IMG_URLS.has(u)));
         } catch (e) {
             if (debug) console.warn("detail thumb parse failed", job.href, e);
-            thumbFinish(job.id, thumbFail);
+            thumbFinish(job.id, null);
             return;
         }
-        thumbCacheStore(job.id, url);
-        thumbFinish(job.id, (i) => thumbApply(i, url));
+        thumbCacheStore(job.id, urls);
+        thumbFinish(job.id, urls);
+    }
+
+    // ---- hover gallery: scrub screenshots + high-res preview -----------------------------
+    // One delegated listener set on document (rAF-throttled); no per-row listeners, so
+    // 400+ appended rows cost nothing until the cursor is on a thumbnail.
+    const hoverState = {
+        img: null,
+        gallery: null,
+        scrub: false,
+        preview: false,
+        idx: 0,
+        orig: "",
+        x: 0,
+        y: 0,
+        raf: 0,
+        dwell: 0,
+        suppressed: false,
+        token: 0,
+        bar: null,
+        box: null,
+        boxImg: null,
+        preloads: new Map(), // small url -> { ok: undefined | true | false }
+        fullResolved: new Map(), // gallery url -> full-res url that loaded
+    };
+
+    /** remember a torrent's image list on its img (thumbnail or description image) */
+    function hoverAttach(img, urls) {
+        const list = (urls || []).filter((u) => typeof u === "string" && u);
+        img.__rbhlGallery = list;
+        if (list.length > 1) img.setAttribute("data-rbhl-gallery", String(list.length));
+        else img.removeAttribute("data-rbhl-gallery");
+    }
+
+    function hoverGalleryOf(img) {
+        if (img.__rbhlGallery && img.__rbhlGallery.length) return img.__rbhlGallery;
+        const s = img.getAttribute("smallSrc");
+        return s && /^https?:\/\//i.test(s) ? [s] : null;
+    }
+
+    const hoverSmall = (u) => thumbSizes(u).small || u;
+
+    function hoverTarget(el) {
+        if (!el || el.tagName !== "IMG") return null;
+        if (el.classList.contains("rbhl-desc-gallery")) return el;
+        return el.classList.contains("preview-image") && el.closest("td.thumbnail-cell") ? el : null;
+    }
+
+    function hoverPreload(u) {
+        if (!u || hoverState.preloads.has(u)) return;
+        if (hoverState.preloads.size > 600) hoverState.preloads.clear();
+        const rec = { ok: undefined };
+        hoverState.preloads.set(u, rec);
+        const im = new Image();
+        im.referrerPolicy = "no-referrer";
+        im.decoding = "async";
+        im.onload = () => (rec.ok = true);
+        im.onerror = () => (rec.ok = false);
+        im.src = u;
+    }
+
+    function initHoverGallery() {
+        if (hoverState.inited) return;
+        hoverState.inited = true;
+        const scrubOn = !!GM_config.get("hoverScrub");
+        const previewOn = !!GM_config.get("hoverPreview");
+        if (!scrubOn && !previewOn) return;
+        addCss(
+            [
+                "#rbhl-hover-preview { position: fixed; left: 0; top: 0; z-index: 2147483000; pointer-events: none;",
+                "  display: none; box-sizing: border-box; padding: 4px; background: #111; border-radius: 6px;",
+                "  box-shadow: 0 10px 40px rgba(0,0,0,.6); max-width: 60vw; max-height: 70vh; }",
+                "#rbhl-hover-preview > img { display: block; width: auto; height: auto;",
+                "  max-width: calc(60vw - 8px); max-height: calc(70vh - 8px); object-fit: contain; }",
+                "#rbhl-hover-preview > img.rbhl-lowres { width: min(480px, calc(60vw - 8px)); }",
+                "#rbhl-scrub-bar { position: fixed; z-index: 2147482999; pointer-events: none; display: none;",
+                "  gap: 2px; height: 4px; }",
+                "#rbhl-scrub-bar > span { flex: 1 1 0; background: rgba(255,255,255,.45); border-radius: 2px;",
+                "  box-shadow: 0 0 1px #000; }",
+                "#rbhl-scrub-bar > span.on { background: #4fc3f7; }",
+                scrubOn ? "img.preview-image[data-rbhl-gallery], img.rbhl-desc-gallery[data-rbhl-gallery] { cursor: ew-resize; }" : "",
+                // the high-res preview replaces the blurry scale() zoom on Thumbnails-column images
+                previewOn ? "img.preview-image.zoom:hover { transform: none; }" : "",
+            ].join("\n"),
+            "rbhl-hover-css"
+        );
+        document.addEventListener(
+            "mouseover",
+            (e) => {
+                const t = hoverTarget(e.target);
+                if (t && t !== hoverState.img) hoverEnter(t, e);
+            },
+            { passive: true }
+        );
+        document.addEventListener(
+            "mouseout",
+            (e) => {
+                const img = hoverState.img;
+                if (!img || e.target !== img) return;
+                if (e.relatedTarget && img.contains(e.relatedTarget)) return;
+                hoverLeave();
+            },
+            { passive: true }
+        );
+        document.addEventListener(
+            "mousemove",
+            (e) => {
+                if (!hoverState.img) return;
+                hoverState.x = e.clientX;
+                hoverState.y = e.clientY;
+                hoverSchedule();
+            },
+            { passive: true }
+        );
+        window.addEventListener(
+            "scroll",
+            () => {
+                if (!hoverState.img) return;
+                hoverHidePreview(true);
+                if (hoverState.bar) hoverState.bar.style.display = "none";
+            },
+            { passive: true, capture: true }
+        );
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && hoverState.img) hoverHidePreview(true);
+        });
+    }
+
+    function hoverEnter(img, e) {
+        if (hoverState.img) hoverLeave();
+        const gallery = hoverGalleryOf(img);
+        if (!gallery) return;
+        const isDesc = img.classList.contains("rbhl-desc-gallery");
+        // Thumbnails-column img: only once setThumbnail() settled, so its load handlers are gone
+        const settled = isDesc || img.getAttribute("data-thumb-state") === "loaded";
+        const scrub = settled && gallery.length > 1 && !!GM_config.get("hoverScrub");
+        const preview = settled && !isDesc && !!GM_config.get("hoverPreview");
+        if (!scrub && !preview) return;
+        Object.assign(hoverState, {
+            img,
+            gallery,
+            scrub,
+            preview,
+            idx: 0,
+            orig: img.getAttribute("src") || "",
+            x: e.clientX,
+            y: e.clientY,
+            suppressed: false,
+        });
+        if (scrub) gallery.slice(1).forEach((u) => hoverPreload(hoverSmall(u)));
+        if (preview) {
+            hoverState.dwell = setTimeout(() => {
+                hoverState.dwell = 0;
+                if (hoverState.img === img && !hoverState.suppressed) hoverShowPreview();
+            }, 150);
+        }
+        hoverSchedule();
+    }
+
+    function hoverLeave() {
+        const img = hoverState.img;
+        if (img && hoverState.scrub && hoverState.idx !== 0 && hoverState.orig) img.src = hoverState.orig;
+        hoverHidePreview(false);
+        if (hoverState.bar) hoverState.bar.style.display = "none";
+        if (hoverState.raf) cancelAnimationFrame(hoverState.raf);
+        Object.assign(hoverState, { img: null, gallery: null, scrub: false, preview: false, idx: 0, orig: "", raf: 0 });
+    }
+
+    function hoverSchedule() {
+        if (!hoverState.raf) hoverState.raf = requestAnimationFrame(hoverUpdate);
+    }
+
+    function hoverUpdate() {
+        hoverState.raf = 0;
+        const img = hoverState.img;
+        if (!img) return;
+        if (!img.isConnected) {
+            hoverLeave();
+            return;
+        }
+        const r = img.getBoundingClientRect();
+        const previewShown = hoverState.box && hoverState.box.style.display === "block";
+        if (hoverState.scrub) {
+            const n = hoverState.gallery.length;
+            const i = hoverIndexFromX(hoverState.x, r.left, r.width, n);
+            if (i !== hoverState.idx) {
+                hoverState.idx = i;
+                const src = i === 0 ? hoverState.orig : hoverSmall(hoverState.gallery[i]);
+                const pre = hoverState.preloads.get(src);
+                if (src && (i === 0 || !pre || pre.ok !== false)) img.src = src;
+                if (previewShown) hoverSetPreviewImage();
+            }
+            hoverRenderBar(r, n, i);
+        }
+        if (previewShown) hoverPositionPreview();
+    }
+
+    function hoverRenderBar(r, n, i) {
+        let bar = hoverState.bar;
+        if (!bar) {
+            bar = hoverState.bar = document.createElement("div");
+            bar.id = "rbhl-scrub-bar";
+            document.body.appendChild(bar);
+        }
+        if (bar.childElementCount !== n) {
+            bar.textContent = "";
+            for (let k = 0; k < n; k++) bar.appendChild(document.createElement("span"));
+        }
+        for (let k = 0; k < n; k++) bar.children[k].classList.toggle("on", k === i);
+        bar.style.left = Math.round(r.left) + "px";
+        bar.style.top = Math.round(r.bottom - 6) + "px";
+        bar.style.width = Math.max(8, Math.round(r.width)) + "px";
+        bar.style.display = "flex";
+    }
+
+    function hoverShowPreview() {
+        if (!hoverState.box) {
+            const box = (hoverState.box = document.createElement("div"));
+            box.id = "rbhl-hover-preview";
+            box.setAttribute("aria-hidden", "true");
+            const im = (hoverState.boxImg = document.createElement("img"));
+            im.referrerPolicy = "no-referrer";
+            im.decoding = "async";
+            im.alt = "";
+            im.onload = hoverPositionPreview;
+            box.appendChild(im);
+            document.body.appendChild(box);
+        }
+        hoverState.box.style.display = "block";
+        hoverSetPreviewImage();
+        hoverPositionPreview();
+    }
+
+    /** show image idx in the preview: the thumbnail scaled up at once, swapped for full-res once loaded */
+    function hoverSetPreviewImage() {
+        const box = hoverState.box;
+        const im = hoverState.boxImg;
+        const img = hoverState.img;
+        if (!box || !im || !img) return;
+        const url = hoverState.gallery[hoverState.idx];
+        const token = ++hoverState.token;
+        const lowres = img.getAttribute("src") || hoverSmall(url);
+        const known = hoverState.fullResolved.get(url);
+        if (known) {
+            im.classList.remove("rbhl-lowres");
+            im.src = known;
+            box.setAttribute("data-state", "full");
+            return;
+        }
+        im.classList.add("rbhl-lowres");
+        im.src = lowres;
+        box.setAttribute("data-state", "loading");
+        const chain = hoverFullResChain(url);
+        let k = 0;
+        const next = () => {
+            if (token !== hoverState.token) return;
+            if (k >= chain.length) {
+                box.setAttribute("data-state", "lowres");
+                return;
+            }
+            const cand = chain[k++];
+            const probe = new Image();
+            probe.referrerPolicy = "no-referrer";
+            probe.onload = () => {
+                hoverState.fullResolved.set(url, cand);
+                if (token !== hoverState.token) return;
+                im.classList.remove("rbhl-lowres");
+                im.src = cand;
+                box.setAttribute("data-state", "full");
+            };
+            probe.onerror = next;
+            probe.src = cand;
+        };
+        next();
+    }
+
+    function hoverPositionPreview() {
+        const box = hoverState.box;
+        if (!box || box.style.display !== "block") return;
+        const de = document.documentElement;
+        const p = hoverPlace(
+            hoverState.x,
+            hoverState.y,
+            box.offsetWidth,
+            box.offsetHeight,
+            de.clientWidth || window.innerWidth,
+            de.clientHeight || window.innerHeight
+        );
+        box.style.left = p.left + "px";
+        box.style.top = p.top + "px";
+    }
+
+    function hoverHidePreview(suppress) {
+        if (hoverState.dwell) clearTimeout(hoverState.dwell);
+        hoverState.dwell = 0;
+        hoverState.token++;
+        if (hoverState.box) hoverState.box.style.display = "none";
+        if (suppress) hoverState.suppressed = true;
     }
 
     function addImageSearchAnchor(torrentAnchor) {
@@ -2541,160 +2993,55 @@ iframe#GM_config {
 
         async function onclick(e) {
             if (moreIcon.src === ICON_DESCRIPTION) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                if (extraThumbnailsLink.__rbhlBusy) return false;
+                extraThumbnailsLink.__rbhlBusy = true;
+                let urls = null;
                 try {
-                    function tryToGetParentAnchorHref(img) {
-                        try {
-                            return img.closest("a").href;
-                        } catch (e) {
-                            return "";
-                        }
-                    }
-                    var descriptionSrcsDescriptionHrefs = await GM_fetch(torrentAnchor.href)
-                        .then((r) => r.text())
-                        .then(async function (html) {
-                            const doc = new DOMParser().parseFromString(html, "text/html");
-                            const imgs = doc.querySelectorAll("#description > a > img, a > img.descrimg, img.descrimg");
-                            const imgUrls = Array.from(imgs).map((img) => [img.src, tryToGetParentAnchorHref(img)]);
-
-                            for (const a of doc.querySelectorAll(".js-modal-url")) {
-                                let urls = [];
-                                if (!a.querySelector("img")) {
-                                    dlog("a.js-modal-url has no image", a);
-
-                                    // If it's not an image URL, attempt to fetch images from the webpage
-                                    urls = await GM_fetch(a.href)
-                                        .then((response) => response.text())
-                                        .then((html) => {
-                                            const parser = new DOMParser();
-                                            const doc = parser.parseFromString(html, "text/html");
-                                            const urls = [...doc.querySelectorAll("a > img")].map((img) => img.src);
-                                            if (urls.length > 5) {
-                                                console.warn("Too many images on page, skipping", a.href);
-                                                return [];
-                                            }
-                                            return urls;
-                                        })
-                                        .catch((err) => {
-                                            console.error("Failed to fetch webpage: ", err);
-                                            return [];
-                                        });
-                                } else {
-                                    dlog("a.js-modal-url has an image", a);
-                                    urls = [...a.querySelectorAll("img")].map((img) => img.src);
-                                }
-                                urls.forEach((url) => {
-                                    imgUrls.push([url, url]);
-                                    var img = doc.createElement("img");
-                                    img.src = url;
-                                    img.classList.add("descrimg");
-                                    var div = doc.createElement("div");
-                                    div.appendChild(img);
-                                    a.appendChild(div);
-                                });
-                            }
-
-                            return imgUrls;
-                        });
-                    descriptionSrcsDescriptionHrefs = descriptionSrcsDescriptionHrefs.filter(
-                        (x) => !BLACKLISTED_IMG_URLS.has(x[0])
-                    );
-                    // FIXME: .slice(0) add an option for this later instead of forcefully only using a single image
-                    for (var [descriptionSrc, descriptionHref] of descriptionSrcsDescriptionHrefs.slice(0, 1)) {
-                        var a = document.createElement("a");
-                        a.href = descriptionHref;
-                        // a.style.maxHeight = '400px';
-                        // a.innerText = "Description";
+                    // Same-origin fetch through the shared thumbnail cache/queue: GM_fetch gets
+                    // Cloudflare's challenge page on rargb.to, and the Thumbnails column has
+                    // usually resolved this torrent's list already (no second request then).
+                    urls = await thumbRequestList(torrentAnchor.href);
+                    if (urls && urls.length && !div.querySelector("a.description-tb")) {
+                        const a = document.createElement("a");
+                        a.href = hoverFullResChain(urls[0])[0] || urls[0];
                         a.classList.add("description-tb");
                         a.style["font-size"] = "20px";
                         a.style["display"] = "grid";
                         a.target = "_blank";
+                        a.rel = "noopener noreferrer";
 
-                        var img = document.createElement("img");
-                        img.src = descriptionSrc;
+                        const img = document.createElement("img");
+                        img.referrerPolicy = "no-referrer";
+                        img.src = urls[0];
                         img.alt = "thumbnail";
                         img.style.maxWidth = GM_config.get("imgScale") + "px";
-                        img.classList.add("description");
-                        img.classList.add("zoom");
+                        img.classList.add("description", "zoom", "rbhl-desc-gallery");
 
                         a.append(img);
-                        // have elements side by side
-                        var subdiv = document.createElement("div");
+                        const subdiv = document.createElement("div");
                         subdiv.append(a);
-
-                        // stop if already exists
-                        if (div.querySelector("a.description-tb")) {
-                            return;
-                        }
-
                         div.append(subdiv);
                         div.style["display"] = "grid";
                         div.style["grid-template-columns"] = "1fr 1fr";
                         div.style["grid-gap"] = "10px";
 
                         replaceAllImageHosts([img]);
-
-                        // this section of the code should only run on a single image
-                        // add rotating gallery for image
-                        img.srcs = descriptionSrcsDescriptionHrefs;
-                        var lastImageIndex = -1; // Store the last displayed image index
-
-                        function calculateImageIndex(mouseX) {
-                            var rect = img.getBoundingClientRect();
-                            var width = rect.right - rect.left;
-                            var numOfImages = img.srcs.length;
-                            var imageWidth = width / numOfImages;
-                            var index = Math.min(
-                                numOfImages - 1,
-                                Math.max(0, Math.floor((mouseX - rect.left) / imageWidth))
-                            );
-                            return index;
-                        }
-
-                        function updateImage(mouseX) {
-                            var index = calculateImageIndex(mouseX);
-                            if (index !== lastImageIndex) {
-                                lastImageIndex = index;
-                                var [src, href] = img.srcs[index];
-                                img.src = src;
-                                img.closest("a").href = href;
-                                dlog("Updated image to", src);
-                                replaceAllImageHosts([img]);
-                            }
-                        }
-
-                        img.addEventListener("mouseover", function (event) {
-                            img.style.cursor =
-                                "url('https://cdn.icon-icons.com/icons2/1464/PNG/512/resizeleftright_100194.png'), auto"; // Replace with the path to your cursor image
-                            updateImage(event.clientX); // Initial update on mouseover
-                        });
-
-                        img.addEventListener("mousemove", function (event) {
-                            img.style.cursor =
-                                "url('https://cdn.icon-icons.com/icons2/1464/PNG/512/resizeleftright_100194.png'), auto"; // Replace with the path to your cursor image
-                            updateImage(event.clientX); // Update on mouse move
-                        });
-
-                        img.addEventListener("mouseout", function () {
-                            // Optionally reset the image to the first one or do nothing
-                            var [src, href] = img.srcs[0];
-                            img.src = src;
-                            img.closest("a").href = href;
-                            img.style.cursor = ""; // Replace with the path to your cursor image
-                        });
-
-                        window.addEventListener("keyup", function (event) {
-                            if (event.key === "Alt") {
-                                endImageCycle();
-                            }
-                        });
+                        // hovering scrubs through every image (delegated handler, see initHoverGallery)
+                        hoverAttach(img, urls);
                     }
                 } catch (ee) {
                     console.error(ee);
-                    // await onclick(e);
+                } finally {
+                    extraThumbnailsLink.__rbhlBusy = false;
                 }
+                // a transient failure (backoff, network) keeps the icon so a click can retry
+                if (urls === null) return false;
                 // extraThumbnailsLink.textContent = STR_FETCH_EXTRA_THUMBNAILS;
                 moreIcon.src = ICON_MORE_BLUE;
                 moreIcon.alt = STR_FETCH_EXTRA_THUMBNAILS;
+                return false;
             } else {
                 var query = clearSymbolsFromString(torrentAnchor.innerText)
                     .replace(/\s\s+/g, " ") // removes double spaces
@@ -2742,8 +3089,33 @@ iframe#GM_config {
         extraThumbnailsLink.addEventListener("click", onclick);
 
         if (GM_config.get("alwaysFetchExtraThumbnails") && !isOnSingleTorrentPage) {
-            extraThumbnailsLink.click();
+            moreAutoFetch(extraThumbnailsLink, torrentAnchor.closest("tr") || torrentAnchor);
         }
+    }
+
+    /** "always fetch" the description image, but only once its row nears the viewport */
+    function moreAutoFetch(link, target) {
+        if (typeof IntersectionObserver === "undefined") {
+            link.click();
+            return;
+        }
+        if (!moreAutoFetch.observer) {
+            moreAutoFetch.links = new WeakMap();
+            moreAutoFetch.observer = new IntersectionObserver(
+                (entries) => {
+                    for (const en of entries) {
+                        if (!en.isIntersecting) continue;
+                        moreAutoFetch.observer.unobserve(en.target);
+                        const l = moreAutoFetch.links.get(en.target);
+                        moreAutoFetch.links.delete(en.target);
+                        if (l && l.isConnected) l.click();
+                    }
+                },
+                { rootMargin: "400px" }
+            );
+        }
+        moreAutoFetch.links.set(target, link);
+        moreAutoFetch.observer.observe(target);
     }
 
     function initSearchEngine() {
@@ -3740,6 +4112,10 @@ iframe#GM_config {
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
                 '    <div class="row"><label for="rbhl-largeThumbnails">Large thumbnails</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-largeThumbnails" data-gmckey="largeThumbnails"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-hoverScrub">Hover to scrub screenshots<span class="sub">move across a thumbnail to flip through its images</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-hoverScrub" data-gmckey="hoverScrub"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-hoverPreview">High-res hover preview<span class="sub">large full-resolution image beside the cursor</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-hoverPreview" data-gmckey="hoverPreview"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-infiniteScrolling">Infinite scrolling</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-infiniteScrolling" data-gmckey="infiniteScrolling"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-hideRecommendedTorrents">Hide recommended torrents</label>',
