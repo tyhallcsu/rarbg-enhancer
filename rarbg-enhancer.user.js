@@ -820,9 +820,15 @@ iframe#GM_config {
             var snd = new Audio(src);
             df.appendChild(snd); // keep in fragment until finished playing
             snd.addEventListener("ended", function () {
-                df.removeChild(snd);
+                if (snd.parentNode === df) df.removeChild(snd);
             });
-            snd.play();
+            // Always attempt playback: the browser decides whether autoplay is allowed
+            // (sticky activation, media engagement, site settings). A NotAllowedError
+            // rejection is swallowed so it never surfaces as an unhandled rejection.
+            try {
+                var pr = snd.play();
+                if (pr && typeof pr.catch === "function") pr.catch(function () {});
+            } catch (e) {}
             return snd;
         };
     })();
@@ -836,6 +842,21 @@ iframe#GM_config {
             "data:audio/wav;base64," +
                 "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"
         );
+    }
+
+    /** Version badge text, always derived from the running script's metadata (never a literal). */
+    function rbhlBadgeText() {
+        let v = "";
+        try {
+            if (typeof GM_info !== "undefined" && GM_info) {
+                v = (GM_info.script && GM_info.script.version) || "";
+                if (!v && GM_info.scriptMetaStr) {
+                    const m = /@version\s+(\S+)/.exec(GM_info.scriptMetaStr);
+                    if (m) v = m[1];
+                }
+            }
+        } catch (e) {}
+        return v ? "v" + v : "";
     }
 
     // === end of variable declarations ===
@@ -1057,6 +1078,25 @@ iframe#GM_config {
                      * @param {string} baseUrl - URL the document was loaded from (for relative hrefs)
                      * @returns {string|undefined} absolute URL (hash stripped), or undefined on the last page
                      */
+                    // @@pager-begin
+                    /**
+                     * rargb.to's own pager emits /torrents.php/N/ links, which return an empty
+                     * "Index page" (0 rows). /torrents/N/ serves the real listing, so rewrite.
+                     * @param {string} href - absolute URL
+                     * @returns {string} possibly rewritten absolute URL
+                     */
+                    function rewriteTorrentsPhpPagerUrl(href) {
+                        try {
+                            const url = new URL(href);
+                            const m = /^\/torrents\.php\/(\d+)\/?$/.exec(url.pathname);
+                            if (m) url.pathname = "/torrents/" + m[1] + "/";
+                            return url.href;
+                        } catch (e) {
+                            return href;
+                        }
+                    }
+                    // @@pager-end
+
                     function findNextPageUrl(doc, baseUrl) {
                         if (!doc || !doc.querySelector) return undefined;
                         let nextA = doc.querySelector('a[title="next page"]');
@@ -1078,7 +1118,7 @@ iframe#GM_config {
                         try {
                             const url = new URL(href, baseUrl || location.href);
                             url.hash = "";
-                            return url.href;
+                            return rewriteTorrentsPhpPagerUrl(url.href);
                         } catch (e) {
                             console.warn("[infiniteScroll] bad next-page href:", href, e);
                             return undefined;
@@ -1162,7 +1202,28 @@ iframe#GM_config {
                         }
 
                         // track the freshly loaded document so the path function reads page N's pager
+                        const emptyRetries = {};
                         infScroll.on("load", function (response, path) {
+                            const rowCount =
+                                response && response.querySelectorAll
+                                    ? response.querySelectorAll("tr.lista2").length
+                                    : 0;
+                            if (rowCount === 0) {
+                                // an empty page is NOT the end of results (e.g. the site's "Index page"):
+                                // keep it out of loadedUrls / lastDoc so a retry hits the same URL
+                                const key = normalizeUrl(path);
+                                if (!emptyRetries[key]) {
+                                    emptyRetries[key] = 1;
+                                    setTimeout(function () {
+                                        infScroll.canLoad = true;
+                                        infScroll.isLoading = false;
+                                        infScroll.loadNextPage();
+                                    }, 500);
+                                } else {
+                                    showEmptyPage(path);
+                                }
+                                return;
+                            }
                             loadedUrls.add(normalizeUrl(path));
                             if (response && response.URL) loadedUrls.add(normalizeUrl(response.URL));
                             if (response && response.querySelector) {
@@ -1174,14 +1235,30 @@ iframe#GM_config {
                             }
                         });
 
+                        function showEmptyPage(path) {
+                            // every empty result (including a manual retry that is still empty) must stop
+                            // scroll-triggered loading and re-offer the retry control; only the notice is deduped
+                            infScroll.canLoad = false;
+                            if (!document.querySelector(".rb-empty-page")) {
+                                const m =
+                                    /\/(\d+)\/?(?:\?|$)/.exec(String(path)) || /[?&]page=(\d+)/.exec(String(path));
+                                const link = document.createElement("a");
+                                link.href = path;
+                                link.textContent =
+                                    "Page " + (m ? m[1] : "") + " returned no results \u2014 open it directly";
+                                addStatusRow("rb-empty-page", link);
+                            }
+                            // also offer a manual retry
+                            showLoadMore();
+                        }
+
                         infScroll.on("last", function () {
                             reachedEnd = true;
                             // if the last page is still being appended, the append handler adds the row
                             if (!infScroll.isLoading) addEndRow();
                         });
 
-                        infScroll.on("error", function (error, path) {
-                            console.warn("[infiniteScroll] failed to load", path, error);
+                        function showLoadMore() {
                             if (document.querySelector(".rb-load-more")) return;
                             const link = document.createElement("a");
                             link.href = "#";
@@ -1197,6 +1274,11 @@ iframe#GM_config {
                                 },
                                 { once: true }
                             );
+                        }
+
+                        infScroll.on("error", function (error, path) {
+                            console.warn("[infiniteScroll] failed to load", path, error);
+                            showLoadMore();
                         });
 
                         // upon appending a new page
@@ -3633,7 +3715,7 @@ iframe#GM_config {
                 '<div class="overlay" data-action="close"></div>',
                 '<div class="panel" role="dialog" aria-modal="true" aria-labelledby="rbhl-title">',
                 '  <div class="header">',
-                '    <h2 id="rbhl-title">RARBG Enhancer<span class="badge">v6.2.7</span></h2>',
+                '    <h2 id="rbhl-title">RARBG Enhancer<span class="badge">' + rbhlBadgeText() + '</span></h2>',
                 '    <button class="close-btn" type="button" data-action="close" title="Close (Esc)" aria-label="Close settings">×</button>',
                 '  </div>',
                 '  <div class="body">',
