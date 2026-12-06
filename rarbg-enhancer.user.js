@@ -23,12 +23,12 @@ var meta = {
 // @run-at       document-idle
 // @updateURL    https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js
 // @downloadURL  https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js
-// @require      https://code.jquery.com/jquery-3.4.0.min.js
-// @require      https://unpkg.com/infinite-scroll@3.0.5/dist/infinite-scroll.pkgd.min.js
-// @require      https://raw.githubusercontent.com/ccampbell/mousetrap/master/mousetrap.min.js
-// @require      https://raw.githubusercontent.com/mitchellmebane/GM_fetch/master/GM_fetch.js
-// @require      https://raw.githubusercontent.com/antimatter15/ocrad.js/master/ocrad.js
-// @require      https://raw.githubusercontent.com/sizzlemctwizzle/GM_config/2207c5c1322ebb56e401f03c2e581719f909762a/gm_config.js
+// @require      https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js#sha256=/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
+// @require      https://cdn.jsdelivr.net/npm/infinite-scroll@3.0.5/dist/infinite-scroll.pkgd.min.js#sha256=6sIH3o3ICeWJWdij0GY3kzEvYEH4wljnk7rCaycfASg=
+// @require      https://cdn.jsdelivr.net/npm/mousetrap@1.6.5/mousetrap.min.js#sha256=2saPjkUr3g4fEnQtPpdCpBLSnYd9L+qC5SXQUGQQv8E=
+// @require      https://cdn.jsdelivr.net/gh/mitchellmebane/GM_fetch@e9f8aa00af862665625500e2c2459840084226b4/GM_fetch.js#sha256=mtXgULg760+eA8fget8WqKOl1lQO3cIg4PfPj0NgONc=
+// @require      https://cdn.jsdelivr.net/gh/antimatter15/ocrad.js@41daf0d2c2d0fc46db0633a6c6516af779b9f0bc/ocrad.js#sha256=78qhKeUkIX/9Ib0m29mgkcMLez4g7pq3e+TEqfP7nbg=
+// @require      https://cdn.jsdelivr.net/gh/sizzlemctwizzle/GM_config@2207c5c1322ebb56e401f03c2e581719f909762a/gm_config.js#sha256=62okEFLTPQ7qrjZBaAXW+AG2kcZ8mjvlh/ERUkm/K2k=
 // @match        https://rarbg.to/*
 // @match        https://www.rarbg.to/*
 // @match        https://rarbgproxy.to/*
@@ -1783,45 +1783,53 @@ iframe#GM_config {
     }
 
     function setThumbnail(thumbnail) {
-        if (!thumbnail.src) {
-            thumbnail.src = thumbnail.getAttribute("smallSrc");
-        }
+        // toggleThumbnailSize() also hits the wrapper cell that shares the .preview-image class; only <img> is handled
+        if (!thumbnail || thumbnail.tagName !== "IMG") return;
 
-        // creating image objects to add load listeners to them
-        var smallImage = new Image();
-        smallImage.src = thumbnail.getAttribute("smallSrc");
-        // set to small src when loading small image
-        smallImage.onLoad = function () {
-            thumbnail.setAttribute("small-loaded", "");
-            thumbnail.src = thumbnail.getAttribute("smallSrc");
-
-            if (GM_config.get("largeThumbnails") && thumbnail.getAttribute("big-loaded")) {
-                thumbnail.src = thumbnail.getAttribute("bigSrc");
-            }
+        const icon = () => {
+            const a = thumbnail.closest("a");
+            return a && a.href && a.href.indexOf("magnet:?") === 0 ? MAGNET_ICO : TORRENT_ICO;
         };
-        // creating image objects to add load listeners to them
-        var bigImage = new Image();
-        bigImage.src = thumbnail.getAttribute("bigSrc");
-        // set to small src when loading small image
-        bigImage.onLoad = function () {
-            thumbnail.setAttribute("big-loaded", "");
+        const valid = (u) => !!u && !BLACKLISTED_IMG_URLS.has(u);
 
-            if (GM_config.get("largeThumbnails")) {
-                thumbnail.src = thumbnail.getAttribute("bigSrc");
-            }
-        };
+        thumbnail.loading = "lazy";
+        thumbnail.decoding = "async";
+        thumbnail.referrerPolicy = "no-referrer";
 
-        // thumbnail.src = thumbnail.getAttribute((!GM_config.get('largeThumbnails') ? 'smallSrc' : 'bigSrc'));
-        thumbnail.src = GM_config.get("largeThumbnails")
-            ? thumbnail.getAttribute("bigSrc")
-            : thumbnail.getAttribute("smallSrc");
-
-        if (!GM_config.get("addThumbnails")) {
-            thumbnail.src =
-                thumbnail.closest("a").href.indexOf("magnet:?") === 0 // if magnet link
-                    ? MAGNET_ICO // magnet icon
-                    : TORRENT_ICO; // else, just put torrent icon
+        // candidate chain, tried in order: big -> small -> icon (or small -> icon)
+        const small = thumbnail.getAttribute("smallSrc");
+        const big = thumbnail.getAttribute("bigSrc");
+        let chain = [];
+        if (GM_config.get("addThumbnails")) {
+            if (GM_config.get("largeThumbnails") && valid(big)) chain.push(big);
+            if (valid(small)) chain.push(small);
         }
+        chain.push(icon());
+        chain = chain.filter((u, i) => chain.indexOf(u) === i);
+
+        // already showing the first candidate for this mode: don't restart the load
+        const mode = chain.join("|");
+        if (thumbnail.getAttribute("data-thumb-mode") === mode && thumbnail.getAttribute("src")) return;
+        thumbnail.setAttribute("data-thumb-mode", mode);
+
+        let i = 0;
+        const tryNext = () => {
+            thumbnail.onload = () => {
+                thumbnail.setAttribute("data-thumb-state", i === chain.length - 1 ? "icon" : "loaded");
+                thumbnail.onload = thumbnail.onerror = null;
+            };
+            thumbnail.onerror = () => {
+                if (i < chain.length - 1) {
+                    i++;
+                    tryNext();
+                } else {
+                    thumbnail.onload = thumbnail.onerror = null;
+                }
+            };
+            thumbnail.src = chain[i];
+        };
+        // a newer setThumbnail() run replaces these handlers, so stale chains can't clobber it
+        tryNext();
     }
 
     function toggleThumbnailSize(newSize = "toggle") {
@@ -1847,6 +1855,7 @@ iframe#GM_config {
 
     // gets the large thumbnail from the small thumbnail (works for rarbg thumbnails)
     function getLargeThumbnail(smallThumbUrl) {
+        if (!smallThumbUrl || typeof smallThumbUrl !== "string") return "";
         // Movie example
         // Small pic:   http://dyncdn.me/mimages/316661/over_opt.jpg
         // Big pic:     http://dyncdn.me/mimages/316661/poster_opt.jpg
@@ -1855,22 +1864,42 @@ iframe#GM_config {
                 .replace("over_opt", "poster_opt") // movie thumbnail replacement
                 // other thumbnail replacement
                 .replace("static/over", "posters2/" + smallThumbUrl.replace(/(.*?)over\//, "").charAt(0)) //put "posters2" + the first character after the '/'
+                // image-host rules ported from upstream (#36)
+                .replace(".com/i-1/", ".com/1/")
+                .replace("/1s/", "/1/")
         );
     }
 
-    /** @Return returns the extracted source url from the 'onmouseover' attribute */
+    /** @Return returns the extracted source url from the 'onmouseover' attribute ("" when none is valid) */
     function extractThumbnailSrc(torrentAnchor) {
-        if (!torrentAnchor) console.warn("null torrent anchor:", torrentAnchor);
+        if (!torrentAnchor) {
+            console.warn("null torrent anchor:", torrentAnchor);
+            return "";
+        }
+        const isValid = (u) => {
+            if (!u) return false;
+            try {
+                const url = new URL(u, location.href);
+                return url.protocol === "http:" || url.protocol === "https:" || url.protocol === "data:";
+            } catch (e) {
+                return false;
+            }
+        };
         let thumbnailSrc = "";
         try {
-            // thumbnailSrc = thumbnailSrc.match(/(?<=(return overlib('\<img src\=\')))(.*?)(?=(\' border\=0\>\'))/i)[0];
-            thumbnailSrc = torrentAnchor.getAttribute("onmouseover") || "";
-            thumbnailSrc = thumbnailSrc.substring(
-                "return overlib('<img src='".length + 1,
-                thumbnailSrc.length - "' border=0>'".length - 2
-            );
+            const candidates = [];
+            // onmouseover="return overlib('<img src=\'URL\' border=0>')" -- quotes may be single, double or escaped
+            const m = (torrentAnchor.getAttribute("onmouseover") || "").match(/<img[^>]+src=\\?['"]?([^'"\\\s>]+)/i);
+            if (m) candidates.push(m[1]);
+            candidates.push(torrentAnchor.getAttribute("data-src"));
+            const inline = torrentAnchor.querySelector("img[data-src], img[src]");
+            if (inline && !inline.classList.contains("preview-image")) {
+                candidates.push(inline.getAttribute("data-src"), inline.getAttribute("src"));
+            }
+            thumbnailSrc = candidates.find(isValid) || "";
+            if (thumbnailSrc.indexOf("//") === 0) thumbnailSrc = location.protocol + thumbnailSrc;
         } catch (r) {
-            thumbnailSrc = MAGNET_ICO;
+            thumbnailSrc = "";
             console.error("extractThumbnailSrc error:", r);
         }
         if (debug) console.debug("extractThumbnailSrc(", torrentAnchor, ")->", thumbnailSrc);

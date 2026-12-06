@@ -68,6 +68,17 @@ function main() {
         fail(1, "missing required @ field(s): " + missing.join(", "));
     }
 
+    // 1b) @require pinning: no floating refs, every URL must carry a version/sha
+    const reqs = [].concat(fields.require || []);
+    const unpinned = reqs.filter((u) => {
+        const url = u.split("#")[0];
+        if (/\/master\//.test(url) || /\/main\//.test(url) || /@(latest|master|main)\b/.test(url)) return true;
+        return !(/@\d+\.\d+\.\d+/.test(url) || /@[0-9a-f]{40}\b/.test(url) || /-\d+\.\d+\.\d+/.test(url) || /\/[0-9a-f]{40}\//.test(url));
+    });
+    if (unpinned.length) {
+        fail(1, "unpinned @require (no version/sha, or uses /master/): " + unpinned.join(", "));
+    }
+
     // 2) parse check — userscripts use GM_* / unsafeWindow that won't resolve
     // in Node, but vm.Script's parse phase only needs syntactic validity.
     try {
