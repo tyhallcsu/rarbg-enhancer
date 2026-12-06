@@ -2692,6 +2692,7 @@ iframe#GM_config {
             color: "rbhl_color",
             hideBelow: "rbhl_hideBelow",
             autoScrollAssist: "rbhl_autoScrollAssist",
+            palette: "rbhl_palette",
         };
         var DEFAULTS = {
             enabled: true,
@@ -2699,7 +2700,101 @@ iframe#GM_config {
             color: "#c0edc8",
             hideBelow: false,
             autoScrollAssist: true,
+            // Tiering is opt-in (issue #13); out of the box every highlighted row
+            // uses the single configured colour (issue #5: #c0edc8).
+            palette: "single",
         };
+
+        // @@color-begin
+        // Pure colour math (no DOM / GM access) so test/color.test.mjs can eval it.
+        var RB_TIERS = 5;
+        // Viridis-like blue->yellow stops (colourblind-safe), tier 0..4.
+        var RB_CB_STOPS = ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"];
+        function hexToRgb(hex) {
+            var h = String(hex).replace("#", "");
+            if (h.length === 3 || h.length === 4) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+            return [parseInt(h.substr(0, 2), 16) || 0, parseInt(h.substr(2, 2), 16) || 0, parseInt(h.substr(4, 2), 16) || 0];
+        }
+        function rgbToHex(r, g, b) {
+            function x(v) {
+                v = Math.max(0, Math.min(255, Math.round(v)));
+                return (v < 16 ? "0" : "") + v.toString(16);
+            }
+            return "#" + x(r) + x(g) + x(b);
+        }
+        function rgbToHsl(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+            if (mx !== mn) {
+                var d = mx - mn;
+                s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+                if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+                else if (mx === g) h = (b - r) / d + 2;
+                else h = (r - g) / d + 4;
+                h *= 60;
+            }
+            return [h, s, l];
+        }
+        function hslToRgb(h, s, l) {
+            h = ((h % 360) + 360) % 360;
+            var c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2, r = 0, g = 0, b = 0;
+            if (h < 60) { r = c; g = x; }
+            else if (h < 120) { r = x; g = c; }
+            else if (h < 180) { g = c; b = x; }
+            else if (h < 240) { g = x; b = c; }
+            else if (h < 300) { r = x; b = c; }
+            else { r = c; b = x; }
+            return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+        }
+        function lerpHsl(a, b, t) {
+            // shortest-path hue interpolation
+            var dh = ((b[0] - a[0] + 540) % 360) - 180;
+            return [a[0] + dh * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+        }
+        // WCAG 2.x relative luminance of "#rrggbb".
+        function relLuminance(hex) {
+            var c = hexToRgb(hex).map(function (v) {
+                v /= 255;
+                return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        }
+        function contrastRatio(hexA, hexB) {
+            var a = relLuminance(hexA), b = relLuminance(hexB);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        }
+        // Black or white, whichever has the higher WCAG contrast on bg.
+        function textColorFor(bgHex) {
+            return contrastRatio(bgHex, "#000000") >= contrastRatio(bgHex, "#ffffff") ? "#000000" : "#ffffff";
+        }
+        // Tier 0..RB_TIERS-1: log-scaled position of n between threshold and max.
+        function seederTier(n, threshold, max) {
+            var lo = Math.max(1, threshold), hi = Math.max(1, max);
+            if (!(n >= lo) || hi <= lo) return 0;
+            var t = Math.log(n / lo) / Math.log(hi / lo);
+            return Math.max(0, Math.min(RB_TIERS - 1, Math.floor(t * RB_TIERS)));
+        }
+        // Returns { bg: "#rrggbb", fg: "#000000"|"#ffffff", tier: 0..4 }.
+        function getHighlightColor(n, threshold, max, baseHex, palette) {
+            var tier = seederTier(n, threshold, max);
+            var f = tier / (RB_TIERS - 1), bg;
+            if (palette === "single") {
+                // Single-colour (untiered) mode: every highlighted row uses the configured colour.
+                bg = rgbToHex.apply(null, hexToRgb(baseHex));
+            } else if (palette === "colorblind") {
+                bg = RB_CB_STOPS[tier];
+            } else {
+                var rgb = hexToRgb(baseHex), base = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+                // pale (base) -> saturated mid-tone, same hue family, via HSL.
+                // Achromatic bases (grey/white) have no meaningful hue: stay grey, just darken.
+                var hiSat = base[1] < 0.05 ? base[1] : Math.min(1, Math.max(base[1], 0.5) + 0.3);
+                var hi = [base[0], hiSat, 0.36];
+                var c = hslToRgb.apply(null, lerpHsl(base, hi, f));
+                bg = rgbToHex(c[0], c[1], c[2]);
+            }
+            return { bg: bg, fg: textColorFor(bg), tier: tier };
+        }
+        // @@color-end
 
         // ---- settings I/O ----------------------------------------------------
         function gv(key, fallback) {
@@ -2733,6 +2828,11 @@ iframe#GM_config {
             set color(v) {
                 if (/^#[0-9a-fA-F]{3,8}$/.test(v)) sv(KEYS.color, v);
             },
+            get palette() {
+                var p = gv(KEYS.palette, DEFAULTS.palette);
+                return p === "colorblind" || p === "single" || p === "default" ? p : DEFAULTS.palette;
+            },
+            set palette(v) { sv(KEYS.palette, v === "colorblind" || v === "single" || v === "default" ? v : DEFAULTS.palette); },
             get hideBelow() { return gv(KEYS.hideBelow, DEFAULTS.hideBelow); },
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
@@ -2754,7 +2854,9 @@ iframe#GM_config {
             el.textContent =
                 // Use background-color (not the `background` shorthand) so we don't
                 // clobber any inherited row striping or gradient image. (#6)
-                'tr.lista2[data-rb-hl="1"] > td { background-color: ' + settings.color + ' !important; }\n' +
+                // Colour is computed per row (getHighlightColor) and set inline on the <tr>.
+                'tr.lista2[data-rb-hl="1"] > td { background-color: inherit !important; color: inherit !important; }\n' +
+                'tr.lista2[data-rb-hl="1"] > td a { color: inherit !important; }\n' +
                 'tr.lista2[data-rb-below="1"] { display: none !important; }';
         }
 
@@ -2813,6 +2915,7 @@ iframe#GM_config {
             painted.forEach(function (el) {
                 el.style.removeProperty("background-color");
                 el.style.removeProperty("background");
+                el.style.removeProperty("color");
                 el.removeAttribute(INLINE_BG_ATTR);
             });
         }
@@ -2844,6 +2947,11 @@ iframe#GM_config {
             var hideBelow = settings.hideBelow;
             var hl = 0;
             var hidden = 0;
+            var maxSeeders = threshold;
+            rows.forEach(function (r) {
+                var c = r.cells[col], v = c ? parseInt(c.textContent.trim(), 10) : NaN;
+                if (v > maxSeeders) maxSeeders = v;
+            });
 
             rows.forEach(function (row) {
                 var cell = row.cells[col];
@@ -2853,6 +2961,10 @@ iframe#GM_config {
                 if (meets) {
                     row.setAttribute(OWNED_ATTR, "1");
                     row.setAttribute("data-rb-hl", "1");
+                    var rc = getHighlightColor(n, threshold, maxSeeders, settings.color, settings.palette);
+                    row.style.backgroundColor = rc.bg;
+                    row.style.color = rc.fg;
+                    row.setAttribute(INLINE_BG_ATTR, "1");
                     hl++;
                 } else if (hideBelow) {
                     row.setAttribute(OWNED_ATTR, "1");
@@ -3239,6 +3351,8 @@ iframe#GM_config {
                 '      <input type="number" id="rbhl-threshold" min="0" step="1" data-key="threshold"></div>',
                 '    <div class="row"><label for="rbhl-color">Highlight color</label>',
                 '      <input type="color" id="rbhl-color" data-key="color"></div>',
+                '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">single = one colour (default); tiered = shade by seeders; colorblind = blue-to-yellow</span></label>',
+                '      <select id="rbhl-palette" data-key="palette"><option value="single">Single colour</option><option value="default">Tiered (same hue)</option><option value="colorblind">Tiered colorblind-safe</option></select></div>',
                 '    <div class="row"><label for="rbhl-hideBelow">Hide rows below threshold<span class="sub">remove low-seed rows from view</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
@@ -3276,6 +3390,7 @@ iframe#GM_config {
                 root.querySelector('[data-key="enabled"]').checked = !!hl.settings.enabled;
                 root.querySelector('[data-key="threshold"]').value = hl.settings.threshold;
                 root.querySelector('[data-key="color"]').value = normalizeColorForInput(hl.settings.color);
+                root.querySelector('[data-key="palette"]').value = hl.settings.palette;
                 root.querySelector('[data-key="hideBelow"]').checked = !!hl.settings.hideBelow;
                 root.querySelector('[data-key="autoScrollAssist"]').checked = !!hl.settings.autoScrollAssist;
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
@@ -3367,6 +3482,7 @@ iframe#GM_config {
                         hl.settings.enabled = true;
                         hl.settings.threshold = 100;
                         hl.settings.color = "#c0edc8";
+                        hl.settings.palette = "single";
                         hl.settings.hideBelow = false;
                         hl.settings.autoScrollAssist = true;
                         syncFromSettings();

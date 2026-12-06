@@ -21,6 +21,7 @@
         "format:check": "prettier --check \"**/*.{js,json,md,yml,yaml}\"",
         "dashboard": "node scripts/build-dashboard.mjs",
         "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
+        "test:color": "node --test test/color.test.mjs",
         "ci": "npm run validate && npm run lint && npm run test --if-present",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
