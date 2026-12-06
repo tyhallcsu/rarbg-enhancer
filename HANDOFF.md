@@ -14,7 +14,7 @@
   - eslint `no-undef` warnings (`checkbox`, `endImageCycle`, `a`); fix them, then flip `no-undef` to `error`.
   - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
   - Feature issues #8-#11, #15-#25, #35, #45.
-- _Last updated: TIMESTAMP_
+- _Last updated: 2026-12-06 15:40 MST_
 
 ### Previous state — 2026-05-01 (historical)
 
