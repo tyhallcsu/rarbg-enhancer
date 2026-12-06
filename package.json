@@ -19,6 +19,7 @@
         "lint:fix": "eslint --fix scripts/",
         "format": "prettier --write \"**/*.{js,json,md,yml,yaml}\"",
         "format:check": "prettier --check \"**/*.{js,json,md,yml,yaml}\"",
+        "dashboard": "node scripts/build-dashboard.mjs",
         "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
         "ci": "npm run validate && npm run lint"
     },
