@@ -2544,21 +2544,40 @@ iframe#GM_config {
                 'tr.lista2[data-rb-below="1"] { display: none !important; }';
         }
 
-        // ---- v5 column detection (unchanged behavior) ------------------------
+        // ---- v5 column detection, cached (#4) --------------------------------
+        // The header <td> holding the seeders sort link is looked up once and
+        // cached. The cache is invalidated when that cell leaves the document,
+        // when the observer sees header markup added/removed, or on history
+        // navigation. The index is re-derived from the cached cell's sibling
+        // position each pass (cheap, no document query) so a column reorder
+        // inside the same header row is still picked up.
+        var SEEDER_LINK_SEL = 'a[href*="seeders"]';
+        var cachedSeederTd = null;
+        function invalidateSeederColumn() {
+            cachedSeederTd = null;
+        }
+        function columnIndexOf(td) {
+            var index = 0;
+            var prev = td;
+            while ((prev = prev.previousElementSibling) != null) index++;
+            return index;
+        }
         function findSeederColumnIndex() {
+            if (cachedSeederTd && cachedSeederTd.isConnected !== false) {
+                return columnIndexOf(cachedSeederTd);
+            }
+            cachedSeederTd = null;
             // Anchor on the column header link whose href contains "seeders".
             // Must NOT match the pager's seeder link.
-            var seederLink = document.querySelector('.lista2t a[href*="seeders"]:not(#pager_links a)');
+            var seederLink = document.querySelector(".lista2t " + SEEDER_LINK_SEL + ":not(#pager_links a)");
             if (!seederLink) return -1;
             var seederTd = seederLink.parentElement;
             while (seederTd && seederTd.tagName !== "TD") {
                 seederTd = seederTd.parentElement;
             }
             if (!seederTd) return -1;
-            var index = 0;
-            var prev = seederTd;
-            while ((prev = prev.previousElementSibling) != null) index++;
-            return index;
+            cachedSeederTd = seederTd;
+            return columnIndexOf(seederTd);
         }
 
         // ---- main pass -------------------------------------------------------
@@ -2726,10 +2745,33 @@ iframe#GM_config {
             }
             return false;
         }
+        function nodeHasSeederHeader(node) {
+            if (!node || node.nodeType !== 1) return false;
+            if (cachedSeederTd && (node === cachedSeederTd || (node.contains && node.contains(cachedSeederTd)))) return true;
+            if (node.matches && node.matches(SEEDER_LINK_SEL)) return true;
+            return !!(node.querySelector && node.querySelector(SEEDER_LINK_SEL));
+        }
+        // True when the header (seeders link / cached cell) was added or
+        // removed, i.e. the cached column index may be stale.
+        function mutationsTouchHeader(mutations) {
+            for (var i = 0; i < mutations.length; i++) {
+                var lists = [mutations[i].addedNodes, mutations[i].removedNodes];
+                for (var k = 0; k < lists.length; k++) {
+                    var nodes = lists[k];
+                    if (!nodes) continue;
+                    for (var j = 0; j < nodes.length; j++) {
+                        if (nodeHasSeederHeader(nodes[j])) return true;
+                    }
+                }
+            }
+            return false;
+        }
         function attachObserver() {
             if (observer || !document.body) return !!observer;
             observer = new MutationObserver(function (mutations) {
-                if (mutationsAddRows(mutations)) schedulePass();
+                var headerChanged = mutationsTouchHeader(mutations);
+                if (headerChanged) invalidateSeederColumn();
+                if (headerChanged || mutationsAddRows(mutations)) schedulePass();
             });
             observer.observe(document.body, { childList: true, subtree: true });
             return true;
@@ -2756,8 +2798,12 @@ iframe#GM_config {
             if (!document.querySelector(".lista2t > tbody > tr.lista2")) bootRetry(0);
             // Client-side navigation without new rows (rare): re-run on history
             // events instead of polling location.href.
-            window.addEventListener("popstate", schedulePass);
-            window.addEventListener("hashchange", schedulePass);
+            var onNav = function () {
+                invalidateSeederColumn();
+                schedulePass();
+            };
+            window.addEventListener("popstate", onNav);
+            window.addEventListener("hashchange", onNav);
         }
 
         // Expose a tiny handle so the floating modal can apply settings live.
