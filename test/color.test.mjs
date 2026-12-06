@@ -10,8 +10,8 @@ const b = src.indexOf("// @@color-end");
 assert.ok(a > -1 && b > a, "color markers present");
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src.slice(a, b) + "\nthis.api={getHighlightColor,seederTier,textColorFor,contrastRatio,relLuminance};", ctx);
-const { getHighlightColor, seederTier, textColorFor, contrastRatio } = ctx.api;
+vm.runInContext(src.slice(a, b) + "\nthis.api={getHighlightColor,seederTier,textColorFor,contrastRatio,relLuminance,hexToRgb,rgbToHsl};", ctx);
+const { getHighlightColor, seederTier, textColorFor, contrastRatio, hexToRgb, rgbToHsl } = ctx.api;
 
 test("tier boundaries on log scale (threshold 10, max 10000)", () => {
     assert.equal(seederTier(10, 10, 10000), 0);
@@ -53,4 +53,33 @@ test("contrast picks", () => {
 test("colorblind palette is viridis endpoints", () => {
     assert.equal(getHighlightColor(100, 100, 10000, "#c0edc8", "colorblind").bg, "#440154");
     assert.equal(getHighlightColor(10000, 100, 10000, "#c0edc8", "colorblind").bg, "#fde725");
+});
+
+test("a palette option gives single-colour (untiered) highlighting", () => {
+    const m = src.match(/<select id="rbhl-palette"[^>]*>(.*?)<\/select>/);
+    assert.ok(m, "palette select present");
+    const opts = [...m[1].matchAll(/value="([^"]+)"/g)].map((x) => x[1]);
+    const untiered = opts.filter((p) =>
+        [100, 1000, 10000].every((n) => getHighlightColor(n, 100, 10000, "#c0edc8", p).bg === "#c0edc8"),
+    );
+    assert.ok(untiered.length > 0, `no single-colour mode among options ${JSON.stringify(opts)}`);
+});
+
+test("achromatic base colour stays achromatic in the default palette", () => {
+    for (const base of ["#cccccc", "#ffffff"]) {
+        const top = getHighlightColor(10000, 100, 10000, base, "default").bg;
+        const [h, s] = rgbToHsl(...hexToRgb(top));
+        assert.ok(s < 0.15, `${base} top tier ${top} has hue ${h.toFixed(0)} sat ${s.toFixed(2)}`);
+    }
+});
+
+test("out-of-box settings keep #c0edc8 on every row", () => {
+    const m = src.match(/var DEFAULTS = \{([\s\S]*?)\};/);
+    assert.ok(m, "DEFAULTS present");
+    const defaults = vm.runInNewContext("({" + m[1] + "})");
+    assert.equal(defaults.color, "#c0edc8");
+    const bad = [100, 400, 1000, 10000]
+        .map((n) => [n, getHighlightColor(n, 100, 10000, defaults.color, defaults.palette).bg])
+        .filter(([, bg]) => bg !== "#c0edc8");
+    assert.deepEqual(bad, [], `default palette "${defaults.palette}" changes the default colour`);
 });
