@@ -142,20 +142,20 @@ Inherited from the upstream enhancer:
 
 ## Supported mirrors
 
-The userscript runs on the following hosts (and any URL matching `https://*rarbg.*` or the regex `https?://.{0,8}rarbg.*\\..*`):
+The userscript declares explicit `@match` rules for these hosts (each also with `www.`):
 
 ```
-proxyrarbg.org      rarbg.com           rarbg.to            rarbg2018.org
-rarbg2019.org       rarbg2020.org       rarbg2021.org       rarbgaccess.org
-rarbgaccessed.org   rarbgcdn.org        rarbgcore.org       rarbgdata.org
-rarbgenter.org      rarbgget.org        rarbggo.org         rarbgindex.org
-rarbgmirror.com     rarbgmirror.org     rarbgmirrored.org   rarbgp2p.org
-rarbgproxied.org    rarbgproxies.org    rarbgproxy.com      rarbgproxy.org
-rarbgprx.org        rarbgto.org         rarbgtor.org        rarbgtorrents.org
-rarbgunblock.com    rarbgunblock.org    rarbgunblocked.org  rarbgway.org
-rarbgweb.org        unblockedrarbg.org  www.proxyrarbg.to   www.rarbg.is
-www.rarbggo.to      www.rarbgo.to       www.rarbgproxy.to   www2.rarbggo.to
+rarbg.to        rarbgproxy.to   rarbgmirror.com  rarbgget.org
+rarbg2018.org   rargb.to        rarbgunblock.com proxyrarbg.org
+rarbgaccess.org rarbg.is        rarbggo.to
 ```
+
+A single anchored `@include` regex (`rarbg` / `rargb` in the hostname) covers unknown clones.
+
+Mirrors differ in markup, so the script keeps a `MIRROR_PROFILES` table (selectors
+for `table`, `row`, `pager`, `nextLink`, `thumbAttr`) looked up via
+`getMirrorProfile(hostname)`. The `default` profile uses `.lista2t` / `#pager_links`.
+To support a mirror with different markup, add an entry keyed by a hostname regex.
 
 > ⚠ The official `rarbg.to` is down, but this script continues to work on the
 > [active mirrors](https://rargb.to/) listed above.
@@ -206,6 +206,19 @@ npm run format         # Prettier write
 npm run validate       # parse @-fields + JS syntax check
 npm run ci             # what GitHub Actions runs
 ```
+
+## Troubleshooting
+
+**Infinite scroll stops, skips or repeats a page**
+
+- Check that the `infiniteScrolling` setting is on (settings modal).
+- Reload the page; if the mirror showed a Cloudflare/CAPTCHA check, solve it in the tab first.
+- Still broken? [Open an issue](https://github.com/tyhallcsu/rarbg-enhancer/issues) with the mirror URL and the browser console log.
+
+**Thumbnails are blank**
+
+- The image host may be blocking requests from your network or mirror. Try another mirror.
+- Toggle `largeThumbnails` with the backtick (`` ` ``) key, or in settings, then reload.
 
 ## Credits
 

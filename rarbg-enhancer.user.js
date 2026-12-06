@@ -23,57 +23,39 @@ var meta = {
 // @run-at       document-idle
 // @updateURL    https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js
 // @downloadURL  https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js
-// @require      https://code.jquery.com/jquery-3.4.0.min.js
-// @require      https://unpkg.com/infinite-scroll@3.0.5/dist/infinite-scroll.pkgd.min.js
-// @require      https://raw.githubusercontent.com/ccampbell/mousetrap/master/mousetrap.min.js
-// @require      https://raw.githubusercontent.com/mitchellmebane/GM_fetch/master/GM_fetch.js
-// @require      https://raw.githubusercontent.com/antimatter15/ocrad.js/master/ocrad.js
-// @require      https://raw.githubusercontent.com/sizzlemctwizzle/GM_config/2207c5c1322ebb56e401f03c2e581719f909762a/gm_config.js
-// @include      https://*rarbg.*
-// @include      /https?:\/\/.{0,8}rarbg.*\.\/*/
-// @include      /https?:\/\/.{0,8}rargb.*\.\/*/
-// @include      /https?:\/\/.*u=MTcyLjIxLjAuMXw6Ly9yYXJiZy50by90b3JyZW50LzIyMDg3MjYwfE1vemlsbGEvNS4wIChXaW5kb3dzIE5UIDEwLjA7IFdpbjY0OyB4NjQpIEFwcGxlV2ViS2l0LzUzNy4zNiAoS0hUTUwsIGxpa2UgR2Vja28pIENocm9tZS83OS4wLjM5NDUuMTMwIFNhZmFyaS81MzcuMzZ8ODc4MDQz.*/
-// @include      https://www.rarbggo.to/
-// @include      https://www.rarbg.is
-// @include      https://proxyrarbg.org
-// @include      https://rarbg.com
-// @include      https://rarbg.to
-// @include      https://rarbg2018.org
-// @include      https://rarbg2019.org
-// @include      https://rarbg2020.org
-// @include      https://rarbg2021.org
-// @include      https://rarbgaccess.org
-// @include      https://rarbgaccessed.org
-// @include      https://rarbgcdn.org
-// @include      https://rarbgcore.org
-// @include      https://rarbgdata.org
-// @include      https://rarbgenter.org
-// @include      https://rarbgget.org
-// @include      https://rarbggo.org
-// @include      https://rarbgindex.org
-// @include      https://rarbgmirror.com
-// @include      https://rarbgmirror.org
-// @include      https://rarbgmirrored.org
-// @include      https://rarbgp2p.org
-// @include      https://rarbgproxied.org
-// @include      https://rarbgproxies.org
-// @include      https://rarbgproxy.com
-// @include      https://rarbgproxy.org
-// @include      https://rarbgprx.org
-// @include      https://rarbgto.org
-// @include      https://rarbgtor.org
-// @include      https://rarbgtorrents.org
-// @include      https://rarbgunblock.com
-// @include      https://rarbgunblock.org
-// @include      https://rarbgunblocked.org
-// @include      https://rarbgway.org
-// @include      https://rarbgweb.org
-// @include      https://unblockedrarbg.org
-// @include      https://www.rarbg.is
-// @include      https://www2.rarbggo.to/
-// @include      https://www.rarbgproxy.to/
-// @include      https://www.rarbgo.to/
-// @include      https://www.proxyrarbg.to/
+// @require      https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js#sha256=/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=
+// @require      https://cdn.jsdelivr.net/npm/infinite-scroll@3.0.5/dist/infinite-scroll.pkgd.min.js#sha256=6sIH3o3ICeWJWdij0GY3kzEvYEH4wljnk7rCaycfASg=
+// @require      https://cdn.jsdelivr.net/npm/mousetrap@1.6.5/mousetrap.min.js#sha256=2saPjkUr3g4fEnQtPpdCpBLSnYd9L+qC5SXQUGQQv8E=
+// @require      https://cdn.jsdelivr.net/gh/mitchellmebane/GM_fetch@e9f8aa00af862665625500e2c2459840084226b4/GM_fetch.js#sha256=mtXgULg760+eA8fget8WqKOl1lQO3cIg4PfPj0NgONc=
+// @require      https://cdn.jsdelivr.net/gh/antimatter15/ocrad.js@41daf0d2c2d0fc46db0633a6c6516af779b9f0bc/ocrad.js#sha256=78qhKeUkIX/9Ib0m29mgkcMLez4g7pq3e+TEqfP7nbg=
+// @require      https://cdn.jsdelivr.net/gh/sizzlemctwizzle/GM_config@2207c5c1322ebb56e401f03c2e581719f909762a/gm_config.js#sha256=62okEFLTPQ7qrjZBaAXW+AG2kcZ8mjvlh/ERUkm/K2k=
+// @match        https://rarbg.to/*
+// @match        https://www.rarbg.to/*
+// @match        https://rarbgproxy.to/*
+// @match        https://www.rarbgproxy.to/*
+// @match        https://rarbgmirror.com/*
+// @match        https://www.rarbgmirror.com/*
+// @match        https://rarbgget.org/*
+// @match        https://www.rarbgget.org/*
+// @match        https://rarbg2018.org/*
+// @match        https://www.rarbg2018.org/*
+// @match        https://rargb.to/*
+// @match        https://www.rargb.to/*
+// @match        https://rarbgunblock.com/*
+// @match        https://www.rarbgunblock.com/*
+// @match        https://proxyrarbg.org/*
+// @match        https://www.proxyrarbg.org/*
+// @match        https://rarbgaccess.org/*
+// @match        https://www.rarbgaccess.org/*
+// @match        https://rarbg.is/*
+// @match        https://www.rarbg.is/*
+// @match        https://rarbggo.to/*
+// @match        https://www.rarbggo.to/*
+// @match        https://proxyrarbg.to/*
+// @match        https://www.proxyrarbg.to/*
+// @match        https://unblockedrarbg.org/*
+// @match        https://www.unblockedrarbg.org/*
+// @include      /^https?:\/\/([a-z0-9-]+\.)*[a-z0-9-]*(rarbg|rargb)[a-z0-9-]*(\.[a-z0-9-]+)*\.[a-z]{2,63}(:\d+)?\/.*$/
 // @noframes
 // ==/UserScript==
     }
@@ -193,6 +175,39 @@ const BLACKLISTED_IMG_URLS = new Set([
     "https://pacific.picturedent.org/images/archive/galaxxxylogo.png",
     "https://worldmkv.com/wp-content/uploads/2017/10/Icon.jpg",
 ]);
+
+/**
+ * Per-mirror markup overrides. Keys are hostname regex sources (tested against
+ * location.hostname); the first match wins, "default" is the fallback.
+ * Selector fields: table (torrent list), row, pager, nextLink, thumbAttr
+ * (attribute holding the hover-thumbnail markup).
+ * TODO: consumed by pagination (InfiniteScroll next-link/pager/table selection)
+ * and thumbnail code (extractThumbnailSrc / setThumbnail) once those lanes land.
+ */
+const MIRROR_PROFILES = {
+    default: {
+        table: ".lista2t",
+        row: "tr.lista2",
+        pager: "#pager_links",
+        nextLink: "#pager_links a[title='next page']",
+        thumbAttr: "onmouseover",
+    },
+};
+
+function getMirrorProfile(hostname) {
+    const host = String(hostname || "").toLowerCase();
+    for (const key of Object.keys(MIRROR_PROFILES)) {
+        if (key === "default") continue;
+        try {
+            if (new RegExp(key, "i").test(host)) {
+                return Object.assign({}, MIRROR_PROFILES.default, MIRROR_PROFILES[key]);
+            }
+        } catch (e) {
+            /* ignore invalid pattern */
+        }
+    }
+    return Object.assign({}, MIRROR_PROFILES.default);
+}
 
 const SearchEngines = {
     google: {
@@ -478,7 +493,10 @@ const debug = false; // debugmode (setting this to false will disable the consol
             },
             mirrors: {
                 label: "mirrors",
-                default: meta.include.join("\n"),
+                default: []
+                    .concat(meta.match || [])
+                    .map((m) => m.replace(/\/\*$/, "/"))
+                    .join("\n"),
                 title: "",
                 type: "textarea",
             },
@@ -819,7 +837,9 @@ iframe#GM_config {
                      * https://tesseract.projectnaptha.com/
                      * https://cdn.jsdelivr.net/gh/naptha/tesseract.js@v1.0.14/dist/tesseract.min.js
                      */
+/* eslint-disable */
                     (function(f){if(typeof exports==="object"&&typeof module!=="undefined"){module.exports=f()}else if(typeof define==="function"&&define.amd){define([],f)}else{var g;if(typeof window!=="undefined"){g=window}else if(typeof global!=="undefined"){g=global}else if(typeof self!=="undefined"){g=self}else{g=this}g.Tesseract=f()}})(function(){var define,module,exports;return function e(t,n,r){function s(o,u){if(!n[o]){if(!t[o]){var a=typeof require=="function"&&require;if(!u&&a)return a(o,!0);if(i)return i(o,!0);var f=new Error("Cannot find module '"+o+"'");throw f.code="MODULE_NOT_FOUND",f}var l=n[o]={exports:{}};t[o][0].call(l.exports,function(e){var n=t[o][1][e];return s(n?n:e)},l,l.exports,e,t,n,r)}return n[o].exports}var i=typeof require=="function"&&require;for(var o=0;o<r.length;o++)s(r[o]);return s}({1:[function(require,module,exports){var process=module.exports={};var cachedSetTimeout;var cachedClearTimeout;function defaultSetTimout(){throw new Error("setTimeout has not been defined")}function defaultClearTimeout(){throw new Error("clearTimeout has not been defined")}(function(){try{if(typeof setTimeout==="function"){cachedSetTimeout=setTimeout}else{cachedSetTimeout=defaultSetTimout}}catch(e){cachedSetTimeout=defaultSetTimout}try{if(typeof clearTimeout==="function"){cachedClearTimeout=clearTimeout}else{cachedClearTimeout=defaultClearTimeout}}catch(e){cachedClearTimeout=defaultClearTimeout}})();function runTimeout(fun){if(cachedSetTimeout===setTimeout){return setTimeout(fun,0)}if((cachedSetTimeout===defaultSetTimout||!cachedSetTimeout)&&setTimeout){cachedSetTimeout=setTimeout;return setTimeout(fun,0)}try{return cachedSetTimeout(fun,0)}catch(e){try{return cachedSetTimeout.call(null,fun,0)}catch(e){return cachedSetTimeout.call(this,fun,0)}}}function runClearTimeout(marker){if(cachedClearTimeout===clearTimeout){return clearTimeout(marker)}if((cachedClearTimeout===defaultClearTimeout||!cachedClearTimeout)&&clearTimeout){cachedClearTimeout=clearTimeout;return clearTimeout(marker)}try{return cachedClearTimeout(marker)}catch(e){try{return cachedClearTimeout.call(null,marker)}catch(e){return cachedClearTimeout.call(this,marker)}}}var queue=[];var draining=false;var currentQueue;var queueIndex=-1;function cleanUpNextTick(){if(!draining||!currentQueue){return}draining=false;if(currentQueue.length){queue=currentQueue.concat(queue)}else{queueIndex=-1}if(queue.length){drainQueue()}}function drainQueue(){if(draining){return}var timeout=runTimeout(cleanUpNextTick);draining=true;var len=queue.length;while(len){currentQueue=queue;queue=[];while(++queueIndex<len){if(currentQueue){currentQueue[queueIndex].run()}}queueIndex=-1;len=queue.length}currentQueue=null;draining=false;runClearTimeout(timeout)}process.nextTick=function(fun){var args=new Array(arguments.length-1);if(arguments.length>1){for(var i=1;i<arguments.length;i++){args[i-1]=arguments[i]}}queue.push(new Item(fun,args));if(queue.length===1&&!draining){runTimeout(drainQueue)}};function Item(fun,array){this.fun=fun;this.array=array}Item.prototype.run=function(){this.fun.apply(null,this.array)};process.title="browser";process.browser=true;process.env={};process.argv=[];process.version="";process.versions={};function noop(){}process.on=noop;process.addListener=noop;process.once=noop;process.off=noop;process.removeListener=noop;process.removeAllListeners=noop;process.emit=noop;process.prependListener=noop;process.prependOnceListener=noop;process.listeners=function(name){return[]};process.binding=function(name){throw new Error("process.binding is not supported")};process.cwd=function(){return"/"};process.chdir=function(dir){throw new Error("process.chdir is not supported")};process.umask=function(){return 0}},{}],2:[function(require,module,exports){module.exports={name:"tesseract.js",version:"1.0.13",description:"Pure Javascript Multilingual OCR",main:"src/index.js",scripts:{start:'concurrently --kill-others "watchify src/index.js  -t [ envify --NODE_ENV development ] -t [ babelify --presets [ es2015 ] ] -o dist/tesseract.dev.js --standalone Tesseract" "watchify src/browser/worker.js  -t [ envify --NODE_ENV development ] -t [ babelify --presets [ es2015 ] ] -o dist/worker.dev.js" "http-server -p 7355"',build:"browserify src/index.js -t [ babelify --presets [ es2015 ] ] -o dist/tesseract.js --standalone Tesseract && browserify src/browser/worker.js -t [ babelify --presets [ es2015 ] ] -o dist/worker.js && uglifyjs dist/tesseract.js --source-map -o dist/tesseract.min.js && uglifyjs dist/worker.js --source-map -o dist/worker.min.js",release:"npm run build && git commit -am 'new release' && git push && git tag `jq -r '.version' package.json` && git push origin --tags && npm publish"},browser:{"./src/node/index.js":"./src/browser/index.js"},author:"",license:"Apache-2.0",devDependencies:{"babel-preset-es2015":"^6.16.0",babelify:"^7.3.0",browserify:"^13.1.0",concurrently:"^3.1.0",envify:"^3.4.1","http-server":"^0.9.0",pako:"^1.0.3","uglify-js":"^3.4.9",watchify:"^3.7.0"},dependencies:{"file-type":"^3.8.0","isomorphic-fetch":"^2.2.1","is-url":"1.2.2","jpeg-js":"^0.2.0","level-js":"^2.2.4","node-fetch":"^1.6.3","object-assign":"^4.1.0","png.js":"^0.2.1","tesseract.js-core":"^1.0.2"},repository:{type:"git",url:"https://github.com/naptha/tesseract.js.git"},bugs:{url:"https://github.com/naptha/tesseract.js/issues"},homepage:"https://github.com/naptha/tesseract.js"}},{}],3:[function(require,module,exports){(function(process){"use strict";var defaultOptions={corePath:"https://cdn.jsdelivr.net/gh/naptha/tesseract.js-core@0.1.0/index.js",langPath:"https://tessdata.projectnaptha.com/3.02/"};if(process.env.NODE_ENV==="development"){console.debug("Using Development Configuration");defaultOptions.workerPath=location.protocol+"//"+location.host+"/dist/worker.dev.js?nocache="+Math.random().toString(36).slice(3)}else{var version=require("../../package.json").version;defaultOptions.workerPath="https://cdn.jsdelivr.net/gh/naptha/tesseract.js@"+version+"/dist/worker.js"}exports.defaultOptions=defaultOptions;exports.spawnWorker=function spawnWorker(instance,workerOptions){if(window.Blob&&window.URL){var blob=new Blob(['importScripts("'+workerOptions.workerPath+'");']);var worker=new Worker(window.URL.createObjectURL(blob))}else{var worker=new Worker(workerOptions.workerPath)}worker.onmessage=function(e){var packet=e.data;instance._recv(packet)};return worker};exports.terminateWorker=function(instance){instance.worker.terminate()};exports.sendPacket=function sendPacket(instance,packet){loadImage(packet.payload.image,function(img){packet.payload.image=img;instance.worker.postMessage(packet)})};function loadImage(image,cb){if(typeof image==="string"){if(/^\#/.test(image)){return loadImage(document.querySelector(image),cb)}else if(/(blob|data)\:/.test(image)){var im=new Image;im.src=image;im.onload=function(e){return loadImage(im,cb)};return}else{var xhr=new XMLHttpRequest;xhr.open("GET",image,true);xhr.responseType="blob";xhr.onload=function(e){return loadImage(xhr.response,cb)};xhr.onerror=function(e){if(/^https?:\/\//.test(image)&&!/^https:\/\/crossorigin.me/.test(image)){console.debug("Attempting to load image with CORS proxy");loadImage("https://crossorigin.me/"+image,cb)}};xhr.send(null);return}}else if(image instanceof File){var fr=new FileReader;fr.onload=function(e){return loadImage(fr.result,cb)};fr.readAsDataURL(image);return}else if(image instanceof Blob){return loadImage(URL.createObjectURL(image),cb)}else if(image.getContext){return loadImage(image.getContext("2d"),cb)}else if(image.tagName==="IMG"||image.tagName==="VIDEO"){var c=document.createElement("canvas");c.width=image.naturalWidth||image.videoWidth;c.height=image.naturalHeight||image.videoHeight;var ctx=c.getContext("2d");ctx.drawImage(image,0,0);return loadImage(ctx,cb)}else if(image.getImageData){var data=image.getImageData(0,0,image.canvas.width,image.canvas.height);return loadImage(data,cb)}else{return cb(image)}throw new Error("Missing return in loadImage cascade")}}).call(this,require("_process"))},{"../../package.json":2,_process:1}],4:[function(require,module,exports){"use strict";module.exports=function circularize(page){page.paragraphs=[];page.lines=[];page.words=[];page.symbols=[];page.blocks.forEach(function(block){block.page=page;block.lines=[];block.words=[];block.symbols=[];block.paragraphs.forEach(function(para){para.block=block;para.page=page;para.words=[];para.symbols=[];para.lines.forEach(function(line){line.paragraph=para;line.block=block;line.page=page;line.symbols=[];line.words.forEach(function(word){word.line=line;word.paragraph=para;word.block=block;word.page=page;word.symbols.forEach(function(sym){sym.word=word;sym.line=line;sym.paragraph=para;sym.block=block;sym.page=page;sym.line.symbols.push(sym);sym.paragraph.symbols.push(sym);sym.block.symbols.push(sym);sym.page.symbols.push(sym)});word.paragraph.words.push(word);word.block.words.push(word);word.page.words.push(word)});line.block.lines.push(line);line.page.lines.push(line)});para.page.paragraphs.push(para)})});return page}},{}],5:[function(require,module,exports){"use strict";var _createClass=function(){function defineProperties(target,props){for(var i=0;i<props.length;i++){var descriptor=props[i];descriptor.enumerable=descriptor.enumerable||false;descriptor.configurable=true;if("value"in descriptor)descriptor.writable=true;Object.defineProperty(target,descriptor.key,descriptor)}}return function(Constructor,protoProps,staticProps){if(protoProps)defineProperties(Constructor.prototype,protoProps);if(staticProps)defineProperties(Constructor,staticProps);return Constructor}}();function _classCallCheck(instance,Constructor){if(!(instance instanceof Constructor)){throw new TypeError("Cannot call a class as a function")}}var adapter=require("../node/index.js");var jobCounter=0;module.exports=function(){function TesseractJob(instance){_classCallCheck(this,TesseractJob);this.id="Job-"+ ++jobCounter+"-"+Math.random().toString(16).slice(3,8);this._instance=instance;this._resolve=[];this._reject=[];this._progress=[];this._finally=[]}_createClass(TesseractJob,[{key:"then",value:function then(resolve,reject){if(this._resolve.push){this._resolve.push(resolve)}else{resolve(this._resolve)}if(reject)this.catch(reject);return this}},{key:"catch",value:function _catch(reject){if(this._reject.push){this._reject.push(reject)}else{reject(this._reject)}return this}},{key:"progress",value:function progress(fn){this._progress.push(fn);return this}},{key:"finally",value:function _finally(fn){this._finally.push(fn);return this}},{key:"_send",value:function _send(action,payload){adapter.sendPacket(this._instance,{jobId:this.id,action:action,payload:payload})}},{key:"_handle",value:function _handle(packet){var data=packet.data;var runFinallyCbs=false;if(packet.status==="resolve"){if(this._resolve.length===0)console.log(data);this._resolve.forEach(function(fn){var ret=fn(data);if(ret&&typeof ret.then=="function"){console.warn("TesseractJob instances do not chain like ES6 Promises. To convert it into a real promise, use Promise.resolve.")}});this._resolve=data;this._instance._dequeue();runFinallyCbs=true}else if(packet.status==="reject"){if(this._reject.length===0)console.error(data);this._reject.forEach(function(fn){return fn(data)});this._reject=data;this._instance._dequeue();runFinallyCbs=true}else if(packet.status==="progress"){this._progress.forEach(function(fn){return fn(data)})}else{console.warn("Message type unknown",packet.status)}if(runFinallyCbs){this._finally.forEach(function(fn){return fn(data)})}}}]);return TesseractJob}()},{"../node/index.js":3}],6:[function(require,module,exports){"use strict";var _createClass=function(){function defineProperties(target,props){for(var i=0;i<props.length;i++){var descriptor=props[i];descriptor.enumerable=descriptor.enumerable||false;descriptor.configurable=true;if("value"in descriptor)descriptor.writable=true;Object.defineProperty(target,descriptor.key,descriptor)}}return function(Constructor,protoProps,staticProps){if(protoProps)defineProperties(Constructor.prototype,protoProps);if(staticProps)defineProperties(Constructor,staticProps);return Constructor}}();function _classCallCheck(instance,Constructor){if(!(instance instanceof Constructor)){throw new TypeError("Cannot call a class as a function")}}var adapter=require("./node/index.js");var circularize=require("./common/circularize.js");var TesseractJob=require("./common/job");var version=require("../package.json").version;var create=function create(){var workerOptions=arguments.length>0&&arguments[0]!==undefined?arguments[0]:{};var worker=new TesseractWorker(Object.assign({},adapter.defaultOptions,workerOptions));worker.create=create;worker.version=version;return worker};var TesseractWorker=function(){function TesseractWorker(workerOptions){_classCallCheck(this,TesseractWorker);this.worker=null;this.workerOptions=workerOptions;this._currentJob=null;this._queue=[]}_createClass(TesseractWorker,[{key:"recognize",value:function recognize(image){var _this=this;var options=arguments.length>1&&arguments[1]!==undefined?arguments[1]:{};return this._delay(function(job){if(typeof options==="string")options={lang:options};options.lang=options.lang||"eng";job._send("recognize",{image:image,options:options,workerOptions:_this.workerOptions})})}},{key:"detect",value:function detect(image){var _this2=this;var options=arguments.length>1&&arguments[1]!==undefined?arguments[1]:{};return this._delay(function(job){job._send("detect",{image:image,options:options,workerOptions:_this2.workerOptions})})}},{key:"terminate",value:function terminate(){if(this.worker)adapter.terminateWorker(this);this.worker=null;this._currentJob=null;this._queue=[]}},{key:"_delay",value:function _delay(fn){var _this3=this;if(!this.worker)this.worker=adapter.spawnWorker(this,this.workerOptions);var job=new TesseractJob(this);this._queue.push(function(e){_this3._queue.shift();_this3._currentJob=job;fn(job)});if(!this._currentJob)this._dequeue();return job}},{key:"_dequeue",value:function _dequeue(){this._currentJob=null;if(this._queue.length){this._queue[0]()}}},{key:"_recv",value:function _recv(packet){if(packet.status==="resolve"&&packet.action==="recognize"){packet.data=circularize(packet.data)}if(this._currentJob.id===packet.jobId){this._currentJob._handle(packet)}else{console.warn("Job ID "+packet.jobId+" not known.")}}}]);return TesseractWorker}();module.exports=create()},{"../package.json":2,"./common/circularize.js":4,"./common/job":5,"./node/index.js":3}]},{},[6])(6)});
+/* eslint-enable */
 
                     function solveCaptchaTesseract(Tesseract) {
                         Tesseract.recognize(container.querySelector("img"), {
@@ -993,6 +1013,42 @@ iframe#GM_config {
 
                 if (GM_config.get("infiniteScrolling") && !isOnTop10page) {
                     // infiniteScrolling
+                    /**
+                     * Find the "next page" URL inside a (live or fetched) results document.
+                     * Re-evaluated against every newly loaded page so page 2+ never reuses
+                     * selectors that were computed from page 1's pager positions.
+                     * @param {Document} doc
+                     * @param {string} baseUrl - URL the document was loaded from (for relative hrefs)
+                     * @returns {string|undefined} absolute URL (hash stripped), or undefined on the last page
+                     */
+                    function findNextPageUrl(doc, baseUrl) {
+                        if (!doc || !doc.querySelector) return undefined;
+                        let nextA = doc.querySelector('a[title="next page"]');
+                        const pager = doc.querySelector("#pager_links");
+                        if (!nextA && pager) {
+                            // the anchor right after the <b> current-page marker
+                            const current = Array.from(pager.children).find((el) => el.tagName === "B");
+                            let sib = current ? current.nextElementSibling : null;
+                            while (sib && sib.tagName !== "A") sib = sib.nextElementSibling;
+                            nextA = sib;
+                        }
+                        if (!nextA && pager) {
+                            nextA = Array.from(pager.querySelectorAll("a")).find(
+                                (a) => a.textContent.trim() === ">>"
+                            );
+                        }
+                        const href = nextA && nextA.getAttribute("href");
+                        if (!href || href.trim().startsWith("javascript:") || href.trim() === "#") return undefined;
+                        try {
+                            const url = new URL(href, baseUrl || location.href);
+                            url.hash = "";
+                            return url.href;
+                        } catch (e) {
+                            console.warn("[infiniteScroll] bad next-page href:", href, e);
+                            return undefined;
+                        }
+                    }
+
                     (function makeInfiniteScroll() {
                         const tbody = [
                             "div.content-rounded table.lista-rounded tbody:nth-child(1) tr:nth-child(2) td:nth-child(1) > table.lista2t:nth-child(9) > tbody",
@@ -1003,34 +1059,43 @@ iframe#GM_config {
                             "td:nth-child(2) div.content-rounded table.lista-rounded tbody:nth-child(1) > tr:nth-child(3)",
                         ];
 
-                        var nextPageSelectors = ['a[title="next page"]'];
-                        const indexOfCurrentPage = [...document.querySelectorAll("#pager_links > *")]
-                            .map((x) => x.tagName)
-                            .indexOf("B");
-                        if (indexOfCurrentPage >= 0) {
-                            nextPageSelectors = [
-                                ...nextPageSelectors,
-                                `#pager_links > a:nth-child(${indexOfCurrentPage + 2})`,
-                            ];
-                        }
+                        const normalizeUrl = (u) => {
+                            try {
+                                const url = new URL(u, location.href);
+                                url.hash = "";
+                                return url.href;
+                            } catch (e) {
+                                return String(u);
+                            }
+                        };
+                        // URLs already loaded (page 1 included) — never load the same page twice
+                        const loadedUrls = new Set([normalizeUrl(location.href)]);
+                        // most recently loaded document + its URL; the next URL is read from it
+                        let lastDoc = document;
+                        let lastDocUrl = location.href;
+                        let reachedEnd = false;
 
-                        // finding the "next page" link
-                        const pageLinks = document.querySelectorAll("#pager_links > a");
-                        const pageTextsIndex = [...pageLinks].map((a) => a.innerText).indexOf(">>");
-                        if (pageTextsIndex >= 0) {
-                            nextPageSelectors = [
-                                ...nextPageSelectors,
-                                `#pager_links > a:nth-child(${pageTextsIndex + 1})`,
-                            ];
+                        const nextPagePath = function () {
+                            const next = findNextPageUrl(lastDoc, lastDocUrl);
+                            if (!next || loadedUrls.has(next)) return undefined;
+                            return next;
+                        };
+
+                        if (!nextPagePath()) {
+                            console.log("[infiniteScroll] no next page link found, not enabling infinite scroll");
+                            return;
                         }
-                        nextPageSelectors = [...nextPageSelectors, "#pager_links > a:last-child"];
 
                         const container =
                             tbodyEls[0].parentElement || getElementsByXPath("//table[@class='lista2t']")[0];
                         const infscrollOptions = {
-                            path: nextPageSelectors.join(", "),
+                            path: nextPagePath,
                             append: tbody.join(", "), // the table
                             hideNav: nav.join(", "),
+                            responseType: "document",
+                            // built-in checkLastPage runs before our 'load' listener (stale lastDoc),
+                            // so the last-page check is done in our own 'load' handler instead
+                            checkLastPage: false,
                             scrollThreshold: 600,
                         };
                         console.log("infinitescroll options:", infscrollOptions);
@@ -1043,26 +1108,114 @@ iframe#GM_config {
                         // highlighter pokes this handle to force a load when needed.
                         unsafeWindow.__infScroll = infScroll;
 
+                        // status messages ("End of results" / "Load more") live in a div right after
+                        // the torrents table, so the table only ever holds the header row + torrent rows
+                        function addStatusRow(className, contentEl) {
+                            const div = document.createElement("div");
+                            div.className = className;
+                            div.style.textAlign = "center";
+                            div.style.padding = "8px";
+                            div.appendChild(contentEl);
+                            container.insertAdjacentElement("afterend", div);
+                            return div;
+                        }
+
+                        function addEndRow() {
+                            if (document.querySelector(".rb-end-of-results")) return;
+                            addStatusRow("rb-end-of-results", document.createTextNode("End of results"));
+                        }
+
+                        // track the freshly loaded document so the path function reads page N's pager
+                        infScroll.on("load", function (response, path) {
+                            loadedUrls.add(normalizeUrl(path));
+                            if (response && response.URL) loadedUrls.add(normalizeUrl(response.URL));
+                            if (response && response.querySelector) {
+                                lastDoc = response;
+                                lastDocUrl = path;
+                            }
+                            if (!nextPagePath()) {
+                                infScroll.lastPageReached(response, path);
+                            }
+                        });
+
+                        infScroll.on("last", function () {
+                            reachedEnd = true;
+                            // if the last page is still being appended, the append handler adds the row
+                            if (!infScroll.isLoading) addEndRow();
+                        });
+
+                        infScroll.on("error", function (error, path) {
+                            console.warn("[infiniteScroll] failed to load", path, error);
+                            if (document.querySelector(".rb-load-more")) return;
+                            const link = document.createElement("a");
+                            link.href = "#";
+                            link.textContent = "Load more";
+                            const row = addStatusRow("rb-load-more", link);
+                            link.addEventListener(
+                                "click",
+                                function (e) {
+                                    e.preventDefault();
+                                    row.remove();
+                                    infScroll.canLoad = true;
+                                    infScroll.loadNextPage();
+                                },
+                                { once: true }
+                            );
+                        });
+
                         // upon appending a new page
                         infScroll.on("append", function (response, path, items) {
-                            if (items.length) {
-                                const lista2s = items[0].querySelectorAll(".lista2");
-                                for (const lista2 of lista2s) {
-                                    tbodyEls[0].appendChild(lista2);
-                                    const columnCells = Array.from(lista2.childNodes).filter(
-                                        (x) => x.nodeName !== "#text"
-                                    );
-                                    appendColumnCell(columnCells[1]);
+                            for (const item of Array.from(items || [])) {
+                                if (item === tbodyEls[0]) continue;
+                                // column index of "File" in the NEW page's own header (rows arrive without our extra columns)
+                                let fileIdx = -1;
+                                try {
+                                    fileIdx = getColumnIndex(item, "File");
+                                } catch (error) {
+                                    console.warn("[infiniteScroll] could not read header of appended page", error);
+                                }
+                                if (fileIdx < 0) fileIdx = 1;
+
+                                const rows = Array.from(item.querySelectorAll("tr.lista2"));
+                                for (const row of rows) {
+                                    tbodyEls[0].appendChild(row);
+                                    const cells = Array.from(row.children);
+                                    const fileCell = cells[fileIdx] || cells[1];
+                                    if (fileCell) {
+                                        try {
+                                            appendColumnCell(fileCell);
+                                        } catch (error) {
+                                            console.warn("[infiniteScroll] could not add DL/ML cell", error);
+                                        }
+                                    }
+                                }
+
+                                // remove the appended duplicate header table/tbody (only header rows left)
+                                if (item.isConnected && !item.querySelector("tr.lista2")) {
+                                    const parentTable = item.parentElement;
+                                    item.remove();
+                                    if (
+                                        parentTable &&
+                                        parentTable !== container &&
+                                        parentTable.tagName === "TABLE" &&
+                                        !parentTable.querySelector("tr")
+                                    ) {
+                                        parentTable.remove();
+                                    }
                                 }
                             }
 
+                            // thumbnails for the new rows (idempotent; the MutationObserver also covers this)
                             try {
-                                // remove extra appended headers
-                                tbodyEls[0].nextElementSibling.remove();
-                            } catch (error) {}
+                                appendColumn(tbodyEls[0], "Thumbnails", "Cat.", addThumbnailColumn);
+                            } catch (error) {
+                                console.warn("[infiniteScroll] could not add thumbnails to new rows", error);
+                            }
 
                             // filter the new torrents that just arrived
                             updateSearch();
+
+                            if (reachedEnd) addEndRow();
                         });
                     })();
                 }
@@ -1765,45 +1918,53 @@ iframe#GM_config {
     }
 
     function setThumbnail(thumbnail) {
-        if (!thumbnail.src) {
-            thumbnail.src = thumbnail.getAttribute("smallSrc");
-        }
+        // toggleThumbnailSize() also hits the wrapper cell that shares the .preview-image class; only <img> is handled
+        if (!thumbnail || thumbnail.tagName !== "IMG") return;
 
-        // creating image objects to add load listeners to them
-        var smallImage = new Image();
-        smallImage.src = thumbnail.getAttribute("smallSrc");
-        // set to small src when loading small image
-        smallImage.onLoad = function () {
-            thumbnail.setAttribute("small-loaded", "");
-            thumbnail.src = thumbnail.getAttribute("smallSrc");
-
-            if (GM_config.get("largeThumbnails") && thumbnail.getAttribute("big-loaded")) {
-                thumbnail.src = thumbnail.getAttribute("bigSrc");
-            }
+        const icon = () => {
+            const a = thumbnail.closest("a");
+            return a && a.href && a.href.indexOf("magnet:?") === 0 ? MAGNET_ICO : TORRENT_ICO;
         };
-        // creating image objects to add load listeners to them
-        var bigImage = new Image();
-        bigImage.src = thumbnail.getAttribute("bigSrc");
-        // set to small src when loading small image
-        bigImage.onLoad = function () {
-            thumbnail.setAttribute("big-loaded", "");
+        const valid = (u) => !!u && !BLACKLISTED_IMG_URLS.has(u);
 
-            if (GM_config.get("largeThumbnails")) {
-                thumbnail.src = thumbnail.getAttribute("bigSrc");
-            }
-        };
+        thumbnail.loading = "lazy";
+        thumbnail.decoding = "async";
+        thumbnail.referrerPolicy = "no-referrer";
 
-        // thumbnail.src = thumbnail.getAttribute((!GM_config.get('largeThumbnails') ? 'smallSrc' : 'bigSrc'));
-        thumbnail.src = GM_config.get("largeThumbnails")
-            ? thumbnail.getAttribute("bigSrc")
-            : thumbnail.getAttribute("smallSrc");
-
-        if (!GM_config.get("addThumbnails")) {
-            thumbnail.src =
-                thumbnail.closest("a").href.indexOf("magnet:?") === 0 // if magnet link
-                    ? MAGNET_ICO // magnet icon
-                    : TORRENT_ICO; // else, just put torrent icon
+        // candidate chain, tried in order: big -> small -> icon (or small -> icon)
+        const small = thumbnail.getAttribute("smallSrc");
+        const big = thumbnail.getAttribute("bigSrc");
+        let chain = [];
+        if (GM_config.get("addThumbnails")) {
+            if (GM_config.get("largeThumbnails") && valid(big)) chain.push(big);
+            if (valid(small)) chain.push(small);
         }
+        chain.push(icon());
+        chain = chain.filter((u, i) => chain.indexOf(u) === i);
+
+        // already showing the first candidate for this mode: don't restart the load
+        const mode = chain.join("|");
+        if (thumbnail.getAttribute("data-thumb-mode") === mode && thumbnail.getAttribute("src")) return;
+        thumbnail.setAttribute("data-thumb-mode", mode);
+
+        let i = 0;
+        const tryNext = () => {
+            thumbnail.onload = () => {
+                thumbnail.setAttribute("data-thumb-state", i === chain.length - 1 ? "icon" : "loaded");
+                thumbnail.onload = thumbnail.onerror = null;
+            };
+            thumbnail.onerror = () => {
+                if (i < chain.length - 1) {
+                    i++;
+                    tryNext();
+                } else {
+                    thumbnail.onload = thumbnail.onerror = null;
+                }
+            };
+            thumbnail.src = chain[i];
+        };
+        // a newer setThumbnail() run replaces these handlers, so stale chains can't clobber it
+        tryNext();
     }
 
     function toggleThumbnailSize(newSize = "toggle") {
@@ -1829,6 +1990,7 @@ iframe#GM_config {
 
     // gets the large thumbnail from the small thumbnail (works for rarbg thumbnails)
     function getLargeThumbnail(smallThumbUrl) {
+        if (!smallThumbUrl || typeof smallThumbUrl !== "string") return "";
         // Movie example
         // Small pic:   http://dyncdn.me/mimages/316661/over_opt.jpg
         // Big pic:     http://dyncdn.me/mimages/316661/poster_opt.jpg
@@ -1837,22 +1999,42 @@ iframe#GM_config {
                 .replace("over_opt", "poster_opt") // movie thumbnail replacement
                 // other thumbnail replacement
                 .replace("static/over", "posters2/" + smallThumbUrl.replace(/(.*?)over\//, "").charAt(0)) //put "posters2" + the first character after the '/'
+                // image-host rules ported from upstream (#36)
+                .replace(".com/i-1/", ".com/1/")
+                .replace("/1s/", "/1/")
         );
     }
 
-    /** @Return returns the extracted source url from the 'onmouseover' attribute */
+    /** @Return returns the extracted source url from the 'onmouseover' attribute ("" when none is valid) */
     function extractThumbnailSrc(torrentAnchor) {
-        if (!torrentAnchor) console.warn("null torrent anchor:", torrentAnchor);
+        if (!torrentAnchor) {
+            console.warn("null torrent anchor:", torrentAnchor);
+            return "";
+        }
+        const isValid = (u) => {
+            if (!u) return false;
+            try {
+                const url = new URL(u, location.href);
+                return url.protocol === "http:" || url.protocol === "https:" || url.protocol === "data:";
+            } catch (e) {
+                return false;
+            }
+        };
         let thumbnailSrc = "";
         try {
-            // thumbnailSrc = thumbnailSrc.match(/(?<=(return overlib('\<img src\=\')))(.*?)(?=(\' border\=0\>\'))/i)[0];
-            thumbnailSrc = torrentAnchor.getAttribute("onmouseover") || "";
-            thumbnailSrc = thumbnailSrc.substring(
-                "return overlib('<img src='".length + 1,
-                thumbnailSrc.length - "' border=0>'".length - 2
-            );
+            const candidates = [];
+            // onmouseover="return overlib('<img src=\'URL\' border=0>')" -- quotes may be single, double or escaped
+            const m = (torrentAnchor.getAttribute("onmouseover") || "").match(/<img[^>]+src=\\?['"]?([^'"\\\s>]+)/i);
+            if (m) candidates.push(m[1]);
+            candidates.push(torrentAnchor.getAttribute("data-src"));
+            const inline = torrentAnchor.querySelector("img[data-src], img[src]");
+            if (inline && !inline.classList.contains("preview-image")) {
+                candidates.push(inline.getAttribute("data-src"), inline.getAttribute("src"));
+            }
+            thumbnailSrc = candidates.find(isValid) || "";
+            if (thumbnailSrc.indexOf("//") === 0) thumbnailSrc = location.protocol + thumbnailSrc;
         } catch (r) {
-            thumbnailSrc = MAGNET_ICO;
+            thumbnailSrc = "";
             console.error("extractThumbnailSrc error:", r);
         }
         if (debug) console.debug("extractThumbnailSrc(", torrentAnchor, ")->", thumbnailSrc);
@@ -2292,6 +2474,10 @@ iframe#GM_config {
      * @return {*}
      */
     function appendColumnCell(prevColCell) {
+        if (!prevColCell || !prevColCell.closest("tr.lista2")) {
+            console.warn("appendColumnCell: no cell/row to append the DL-ML column to", prevColCell);
+            return;
+        }
         if (prevColCell.closest("tr.lista2").querySelector(".has-torrent-DL-ML"))
             // check that the same row doesn't already have DL-ML
             return;
@@ -2644,47 +2830,79 @@ iframe#GM_config {
                 'tr.lista2[data-rb-below="1"] { display: none !important; }';
         }
 
-        // ---- v5 column detection (unchanged behavior) ------------------------
+        // ---- v5 column detection, cached (#4) --------------------------------
+        // The header <td> holding the seeders sort link is looked up once and
+        // cached. The cache is invalidated when that cell leaves the document,
+        // when the observer sees header markup added/removed, or on history
+        // navigation. The index is re-derived from the cached cell's sibling
+        // position each pass (cheap, no document query) so a column reorder
+        // inside the same header row is still picked up.
+        var SEEDER_LINK_SEL = 'a[href*="seeders"]';
+        var cachedSeederTd = null;
+        function invalidateSeederColumn() {
+            cachedSeederTd = null;
+        }
+        function columnIndexOf(td) {
+            var index = 0;
+            var prev = td;
+            while ((prev = prev.previousElementSibling) != null) index++;
+            return index;
+        }
         function findSeederColumnIndex() {
+            if (cachedSeederTd && cachedSeederTd.isConnected !== false) {
+                return columnIndexOf(cachedSeederTd);
+            }
+            cachedSeederTd = null;
             // Anchor on the column header link whose href contains "seeders".
             // Must NOT match the pager's seeder link.
-            var seederLink = document.querySelector('.lista2t a[href*="seeders"]:not(#pager_links a)');
+            var seederLink = document.querySelector(".lista2t " + SEEDER_LINK_SEL + ":not(#pager_links a)");
             if (!seederLink) return -1;
             var seederTd = seederLink.parentElement;
             while (seederTd && seederTd.tagName !== "TD") {
                 seederTd = seederTd.parentElement;
             }
             if (!seederTd) return -1;
-            var index = 0;
-            var prev = seederTd;
-            while ((prev = prev.previousElementSibling) != null) index++;
-            return index;
+            cachedSeederTd = seederTd;
+            return columnIndexOf(seederTd);
         }
 
         // ---- main pass -------------------------------------------------------
+        // Every row this module touches is tagged OWNED_ATTR so the stale-clear
+        // step below only ever undoes the highlighter's own work (#7). If a
+        // row's inline background was ever painted by us it also carries
+        // INLINE_BG_ATTR, and only then is the inline style removed.
+        var OWNED_ATTR = "data-rb-owned";
+        var INLINE_BG_ATTR = "data-rb-inline-bg";
         var passQueued = false;
+        function clearStaleHighlights() {
+            var owned = document.querySelectorAll("tr[" + OWNED_ATTR + "]");
+            owned.forEach(function (r) {
+                r.removeAttribute("data-rb-hl");
+                r.removeAttribute("data-rb-below");
+                r.removeAttribute(OWNED_ATTR);
+            });
+            var painted = document.querySelectorAll("[" + INLINE_BG_ATTR + "]");
+            painted.forEach(function (el) {
+                el.style.removeProperty("background-color");
+                el.style.removeProperty("background");
+                el.style.removeProperty("color");
+                el.removeAttribute(INLINE_BG_ATTR);
+            });
+        }
         function highlightTorrents() {
             passQueued = false;
             ensureStyle();
 
-            // (#7) Make every pass idempotent. Wipe both attributes off ALL
-            // rows in the document first, then re-tag based on current settings.
-            // This prevents stale data-rb-hl / data-rb-below from leaking when
-            // the user changes threshold mid-session, when SPA navigation swaps
-            // pages without a full reload, or when transitional renders briefly
-            // produce NaN seeder values.
-            var allRows = document.querySelectorAll("tr.lista2");
-            allRows.forEach(function (r) {
-                if (r.hasAttribute("data-rb-hl")) r.removeAttribute("data-rb-hl");
-                if (r.hasAttribute("data-rb-below")) r.removeAttribute("data-rb-below");
-                r.style.backgroundColor = ""; r.style.color = "";
-            });
+            // (#7) Make every pass idempotent: undo everything the previous pass
+            // set (attributes + any marked inline background) before re-tagging
+            // from current settings, so lowering/raising the threshold or
+            // toggling hideBelow un-highlights rows that no longer qualify.
+            clearStaleHighlights();
 
             var rows = document.querySelectorAll(".lista2t > tbody > tr.lista2");
             if (!rows.length) return;
 
-            // Master switch off -> nothing more to do; attributes are already
-            // wiped above.
+            // Master switch off -> nothing more to do; stale state is cleared.
             if (!settings.enabled) {
                 return;
             }
@@ -2707,27 +2925,21 @@ iframe#GM_config {
 
             rows.forEach(function (row) {
                 var cell = row.cells[col];
-                if (!cell) {
-                    row.removeAttribute("data-rb-hl");
-                    row.removeAttribute("data-rb-below");
-                    return;
-                }
+                if (!cell) return;
                 var n = parseInt(cell.textContent.trim(), 10);
                 var meets = !isNaN(n) && n >= threshold;
                 if (meets) {
-                    if (row.getAttribute("data-rb-hl") !== "1") row.setAttribute("data-rb-hl", "1");
+                    row.setAttribute(OWNED_ATTR, "1");
+                    row.setAttribute("data-rb-hl", "1");
                     var rc = getHighlightColor(n, threshold, maxSeeders, settings.color, settings.palette);
-                    row.style.backgroundColor = rc.bg; row.style.color = rc.fg;
-                    if (row.hasAttribute("data-rb-below")) row.removeAttribute("data-rb-below");
+                    row.style.backgroundColor = rc.bg;
+                    row.style.color = rc.fg;
+                    row.setAttribute(INLINE_BG_ATTR, "1");
                     hl++;
-                } else {
-                    if (row.hasAttribute("data-rb-hl")) row.removeAttribute("data-rb-hl");
-                    if (hideBelow) {
-                        if (row.getAttribute("data-rb-below") !== "1") row.setAttribute("data-rb-below", "1");
-                        hidden++;
-                    } else if (row.hasAttribute("data-rb-below")) {
-                        row.removeAttribute("data-rb-below");
-                    }
+                } else if (hideBelow) {
+                    row.setAttribute(OWNED_ATTR, "1");
+                    row.setAttribute("data-rb-below", "1");
+                    hidden++;
                 }
             });
 
@@ -2800,57 +3012,94 @@ iframe#GM_config {
         function schedulePass() {
             if (passQueued) return;
             passQueued = true;
-            // Coalesce mutation bursts (infinite scroll appends ~25 rows in one tick).
-            (window.requestAnimationFrame || window.setTimeout)(highlightTorrents, 16);
+            // Coalesce mutation bursts (infinite scroll appends ~25 rows in one
+            // tick) into a single pass on the next animation frame.
+            if (typeof window.requestAnimationFrame === "function") {
+                window.requestAnimationFrame(highlightTorrents);
+            } else {
+                setTimeout(highlightTorrents, 100);
+            }
         }
 
-        // ---- observer (preferred) + interval (fallback) ---------------------
+        // ---- single MutationObserver (#4) -----------------------------------
+        // Replaces the v5-era setInterval polling. One observer on document.body
+        // (childList + subtree) re-runs the pass only when tr.lista2 rows are
+        // added (infinite-scroll appends, SPA page swaps, late table render).
+        // Our own pass only flips attributes, so it never re-triggers itself.
         var observer = null;
-        var intervalId = null;
+        function nodeHasTorrentRow(node) {
+            if (!node || node.nodeType !== 1) return false;
+            if (node.matches && node.matches("tr.lista2")) return true;
+            return !!(node.querySelector && node.querySelector("tr.lista2"));
+        }
+        function mutationsAddRows(mutations) {
+            for (var i = 0; i < mutations.length; i++) {
+                var added = mutations[i].addedNodes;
+                for (var j = 0; j < added.length; j++) {
+                    if (nodeHasTorrentRow(added[j])) return true;
+                }
+            }
+            return false;
+        }
+        function nodeHasSeederHeader(node) {
+            if (!node || node.nodeType !== 1) return false;
+            if (cachedSeederTd && (node === cachedSeederTd || (node.contains && node.contains(cachedSeederTd)))) return true;
+            if (node.matches && node.matches(SEEDER_LINK_SEL)) return true;
+            return !!(node.querySelector && node.querySelector(SEEDER_LINK_SEL));
+        }
+        // True when the header (seeders link / cached cell) was added or
+        // removed, i.e. the cached column index may be stale.
+        function mutationsTouchHeader(mutations) {
+            for (var i = 0; i < mutations.length; i++) {
+                var lists = [mutations[i].addedNodes, mutations[i].removedNodes];
+                for (var k = 0; k < lists.length; k++) {
+                    var nodes = lists[k];
+                    if (!nodes) continue;
+                    for (var j = 0; j < nodes.length; j++) {
+                        if (nodeHasSeederHeader(nodes[j])) return true;
+                    }
+                }
+            }
+            return false;
+        }
         function attachObserver() {
-            // Watch the results-table tbody. Multiple .lista2t tables can exist
-            // (e.g. multi-section pages); attach to all of them.
-            var tbodies = document.querySelectorAll(".lista2t > tbody");
-            if (!tbodies.length) return false;
-            observer = new MutationObserver(function () { schedulePass(); });
-            tbodies.forEach(function (tb) {
-                observer.observe(tb, { childList: true, subtree: false });
+            if (observer || !document.body) return !!observer;
+            observer = new MutationObserver(function (mutations) {
+                var headerChanged = mutationsTouchHeader(mutations);
+                if (headerChanged) invalidateSeederColumn();
+                if (headerChanged || mutationsAddRows(mutations)) schedulePass();
             });
+            observer.observe(document.body, { childList: true, subtree: true });
             return true;
         }
-        function startFallbackInterval() {
-            if (intervalId) return;
-            // Slower than v5's 1000ms because it's only the safety net.
-            intervalId = setInterval(highlightTorrents, 3000);
+
+        // Bounded bootstrap retry: if the results table isn't in the DOM yet,
+        // try a few more passes (max 20 x 250ms = 5s), then stop. The observer
+        // covers anything that renders later.
+        var BOOT_RETRY_MAX = 20;
+        var BOOT_RETRY_MS = 250;
+        function bootRetry(tries) {
+            if (document.querySelector(".lista2t > tbody > tr.lista2")) {
+                schedulePass();
+                return;
+            }
+            if (tries >= BOOT_RETRY_MAX) return;
+            setTimeout(function () { bootRetry(tries + 1); }, BOOT_RETRY_MS);
         }
 
         function bootstrap() {
             ensureStyle();
+            attachObserver();
             highlightTorrents();
-            if (!attachObserver()) {
-                startFallbackInterval();
-                // Try again later — tbody might appear after document-idle.
-                var retries = 0;
-                var retryId = setInterval(function () {
-                    retries++;
-                    if (attachObserver()) {
-                        clearInterval(retryId);
-                        // Keep the fallback interval too — cheap insurance against
-                        // SPA-style page swaps that detach the tbody.
-                    } else if (retries >= 10) {
-                        clearInterval(retryId);
-                    }
-                }, 1500);
-            }
-            // Re-run when the page URL changes without a full reload (some mirrors
-            // do client-side pagination).
-            var lastHref = location.href;
-            setInterval(function () {
-                if (location.href !== lastHref) {
-                    lastHref = location.href;
-                    schedulePass();
-                }
-            }, 2000);
+            if (!document.querySelector(".lista2t > tbody > tr.lista2")) bootRetry(0);
+            // Client-side navigation without new rows (rare): re-run on history
+            // events instead of polling location.href.
+            var onNav = function () {
+                invalidateSeederColumn();
+                schedulePass();
+            };
+            window.addEventListener("popstate", onNav);
+            window.addEventListener("hashchange", onNav);
         }
 
         // Expose a tiny handle so the floating modal can apply settings live.
