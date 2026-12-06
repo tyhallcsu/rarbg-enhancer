@@ -1,6 +1,6 @@
 // ESLint flat config (ESLint 9+). Migrated from .eslintrc.json + .eslintignore.
-// Lint scope is scripts/ (node tooling we own); the merged userscript is
-// excluded because it vendors legacy upstream code with known lint issues.
+// Lint scope: scripts/ (node tooling) plus the userscript, which gets a
+// correctness-only rule set (no style rules) with browser + GM globals.
 "use strict";
 
 const userscriptGlobals = {
@@ -22,6 +22,84 @@ const userscriptGlobals = {
     jQuery: "readonly",
 };
 
+const browserGlobals = Object.fromEntries(
+    [
+        "window",
+        "document",
+        "navigator",
+        "location",
+        "history",
+        "console",
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "fetch",
+        "localStorage",
+        "sessionStorage",
+        "alert",
+        "confirm",
+        "prompt",
+        "Image",
+        "Audio",
+        "XMLHttpRequest",
+        "FormData",
+        "URL",
+        "URLSearchParams",
+        "Blob",
+        "FileReader",
+        "MutationObserver",
+        "IntersectionObserver",
+        "ResizeObserver",
+        "DOMParser",
+        "XMLSerializer",
+        "Event",
+        "CustomEvent",
+        "KeyboardEvent",
+        "MouseEvent",
+        "Node",
+        "Element",
+        "HTMLElement",
+        "NodeFilter",
+        "XPathResult",
+        "getComputedStyle",
+        "matchMedia",
+        "performance",
+        "AbortController",
+        "TextDecoder",
+        "TextEncoder",
+        "Worker",
+        "atob",
+        "btoa",
+        "crypto",
+        "screen",
+        "self",
+        "top",
+        "parent",
+        "frames",
+        "open",
+        "close",
+        "scrollTo",
+        "scrollBy",
+        "innerHeight",
+        "innerWidth",
+        "pageYOffset",
+        "pageXOffset",
+        "queueMicrotask",
+        "structuredClone",
+        "Promise",
+        "Map",
+        "Set",
+        "WeakMap",
+        "WeakSet",
+        "Symbol",
+        "GM_info",
+        "GM",
+    ].map((k) => [k, "readonly"])
+);
+
 const nodeGlobals = {
     require: "readonly",
     module: "writable",
@@ -35,10 +113,11 @@ const nodeGlobals = {
 
 module.exports = [
     {
-        ignores: ["node_modules/", "dist/", "build/", "rarbg-enhancer.user.js"],
+        ignores: ["node_modules/", "dist/", "build/"],
     },
     {
         files: ["**/*.js"],
+        ignores: ["rarbg-enhancer.user.js"],
         languageOptions: {
             ecmaVersion: 2022,
             sourceType: "script",
@@ -50,6 +129,24 @@ module.exports = [
             "no-var": "off",
             "no-undef": "error",
             eqeqeq: ["warn", "smart"],
+        },
+    },
+    {
+        // Userscript: correctness rules only; never style/formatting rules.
+        files: ["rarbg-enhancer.user.js"],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: "script",
+            globals: { ...browserGlobals, ...userscriptGlobals },
+        },
+        linterOptions: { reportUnusedDisableDirectives: "off" },
+        rules: {
+            "no-undef": "warn",
+            "no-unused-vars": "warn",
+            "no-dupe-keys": "error",
+            "no-unreachable": "error",
+            "no-redeclare": "warn",
+            "valid-typeof": "error",
         },
     },
 ];

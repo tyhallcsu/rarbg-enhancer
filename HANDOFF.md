@@ -2,7 +2,26 @@
 
 > Living doc for resuming work on this repo (or handing off to another AI session). Update on every meaningful change. If something here is stale, fix it before doing anything else.
 
-## Current state — 2026-05-01
+## Current state — 2026-12-06
+
+- **Version on main**: `6.2.8` (release PR for v6.3.0 is owned by the coordinator)
+- **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html) (static, phone-readable).
+- **Live mirrors are behind Cloudflare bot checks**, so they can't be probed in CI or by workers. Saved HTML fixtures are the test source.
+- **Parallel lanes (all branched `fix/<lane>-2026-12-06`)**:
+  1. `harness` — `fix/harness-2026-12-06`
+  2. `pagination` — `fix/pagination-2026-12-06`
+  3. `thumbnails` — `fix/thumbnails-2026-12-06`
+  4. `deps-pin` — `fix/deps-pin-2026-12-06`
+  5. `mirror-compat` — `fix/mirror-compat-2026-12-06`
+  6. `observer` — `fix/observer-2026-12-06`
+  7. `highlight-color` — `fix/highlight-color-2026-12-06`
+  8. `debug-logs` — `fix/debug-logs-2026-12-06`
+  9. `ci-gates` — `fix/ci-gates-2026-12-06`
+  10. `dashboard` — `fix/dashboard-2026-12-06`
+- Update lane PR numbers/status in `progress.json`, then re-run `npm run dashboard`.
+- _Last updated: 2026-12-06 13:18 MST_
+
+### Previous state — 2026-05-01 (historical)
 
 - **Version shipped**: `6.2.7`
 - **Branch**: `main`
