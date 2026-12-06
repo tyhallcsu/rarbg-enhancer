@@ -15,7 +15,7 @@ npm run test:strict # those same tests are enforced; exits 1 until bug C is fixe
 
 - `harness/server.mjs` is a `node:http` server. It serves `/torrents.php?page=N` from
   `fixtures/pageN.html` and `/torrent/<id>` from `fixtures/torrent.html`, and logs every request.
-- `harness/loader.mjs` launches Chromium through `playwright-core` (pinned to `1.58.0`, which
+- `harness/loader.mjs` launches Chromium through `playwright` (pinned to `1.58.0`, which
   uses the chromium-1208 build already in `~/Library/Caches/ms-playwright`; it never downloads
   browsers). It stubs `GM_*` and `unsafeWindow`, loads the `@require` libs from `vendor/`, and
   injects the userscript at document-idle. Network routing:
@@ -27,7 +27,7 @@ npm run test:strict # those same tests are enforced; exits 1 until bug C is fixe
   - (b) infinite-scroll pagination
   - (c) thumbnails
 
-On a machine without that Chromium build, run `npx playwright-core install chromium` once.
+On a machine without that Chromium build, run `npx playwright install chromium` once (CI does this automatically).
 That command downloads about 150 MB.
 
 ## Known-bug tests

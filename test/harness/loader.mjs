@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium } from "playwright";
 import { BROKEN_THUMB_ID } from "../fixtures/build-fixtures.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -82,8 +82,9 @@ function buildBundle() {
 }
 
 export async function launchBrowser() {
-    // playwright-core is pinned to the version whose chromium build (1208) is
-    // already in ~/Library/Caches/ms-playwright; it never downloads browsers.
+    // playwright is pinned to the version whose chromium build (1208) is
+    // already in ~/Library/Caches/ms-playwright; it never downloads browsers itself.
+    // CI installs that build with `npx playwright install --with-deps chromium`.
     return chromium.launch({ headless: true });
 }
 
