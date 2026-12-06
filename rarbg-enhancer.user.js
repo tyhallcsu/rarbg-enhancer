@@ -3550,7 +3550,7 @@ function replaceImageHostImageWithOriginal(imgCommonUrl, replaceMethod, imgs = n
             : (src) => Object.entries(replaceMethod).reduce((acc, [k, v]) => acc.replace(k, v), src); // if object
 
     if (imgs.length === 0) {
-        console.debug("no images found for", imgCommonUrl);
+        if (debug) console.debug("no images found for", imgCommonUrl);
         return imgs;
     }
 
@@ -3573,7 +3573,7 @@ function replaceImageHostImageWithOriginal(imgCommonUrl, replaceMethod, imgs = n
 
 function matchSite(siteRegex) {
     const result = location.href.match(siteRegex);
-    if (result) console.debug("Site matched regex: " + siteRegex);
+    if (result && debug) console.debug("Site matched regex: " + siteRegex);
     return result;
 }
 
