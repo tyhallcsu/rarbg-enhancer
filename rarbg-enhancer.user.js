@@ -95,7 +95,8 @@ const INCLUDES = [
 if (typeof unsafeWindow === "undefined") {
     var unsafeWindow = window;
 }
-// Debug logging: off by default; toggle via the userscript menu ("Toggle debug logging").
+// Debug logging: off by default; toggle via the "Rarbg options" modal (Debug section)
+// or the userscript menu ("Toggle debug logging"). Both write "rbhl_debug".
 const debug = !!GM_getValue("rbhl_debug", false);
 function dlog(...a) {
     if (debug) console.log(...a);
@@ -587,6 +588,15 @@ const SearchEngines = {
                 type: "checkbox",
                 title: "Removes the row of the torrent that has no magnet link or download link",
             },
+            // (#12) Verbose debug logging. Mirrors the "rbhl_debug" value that the
+            // "Toggle debug logging" menu command also writes; synced on open/save.
+            debugLogging: {
+                label: "debug logging (verbose console output)",
+                default: false,
+                type: "checkbox",
+                title: "Log verbose debug output to the browser console. The page reloads on save.",
+                section: "Debug",
+            },
         },
         events: {
             // (#46 follow-up) Inject a discoverable × close button into the
@@ -594,6 +604,11 @@ const SearchEngines = {
             // the bottom for keyboard / muscle memory; this just makes the
             // close action discoverable from the top.
             open: function (doc) {
+                // (#12) Reflect the live debug flag (the menu command may have changed it).
+                try {
+                    var dbgBox = doc && doc.getElementById("GM_config_field_debugLogging");
+                    if (dbgBox) dbgBox.checked = !!GM_getValue("rbhl_debug", false);
+                } catch (e) {}
                 try {
                     if (!doc || doc.getElementById("rbhl-legacy-close")) return;
                     var header = doc.getElementById("GM_config_header") || doc.querySelector(".config_header");
@@ -634,6 +649,9 @@ const SearchEngines = {
             save: function (values) {
                 // All the values that aren't saved are passed to this function
                 // for (i in values) alert(values[i]);
+                try {
+                    GM_setValue("rbhl_debug", !!GM_config.get("debugLogging"));
+                } catch (e) {}
                 location.reload();
             },
         },
