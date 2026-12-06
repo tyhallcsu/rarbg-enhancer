@@ -5,8 +5,9 @@
 //   npm run test:strict known-bug tests are normal tests: any failure exits non-zero
 //                       (same as: EXPECT_FAIL=0 node test/run.mjs)
 //
-// Tests tagged knownBug("X", ...) fail on main (v6.2.8) because of the bug
-// letter from the 2026-12-06 review:
+// Tests tagged knownBug("X", ...) currently fail on main because of the bug
+// letter from the 2026-12-06 review; "[guards bug X]" tests failed before X was
+// fixed and now pass (A/B fixed by #76; all of c1-c4 failed on v6.2.8):
 //   A  setThumbnail: onLoad (capital L) never fires, no onerror fallback
 //   B  extractThumbnailSrc: fixed-offset slicing of onmouseover -> garbage src
 //   C  infinite scroll: next-page selectors computed once from page 1
@@ -215,10 +216,10 @@ test("(c0) every row gets an img.preview-image", async () => {
     }
 });
 
-// p1r02 / p2r05 use a double-quoted src (no backslash escapes): the fixed
-// offsets chop "h" and "g" -> "ttps://dyncdn.me/.../poster_opt.jp".
-// p1r03 has no onmouseover at all -> src="".
-knownBug("B", "(c1) every thumbnail src is a well-formed absolute URL (incl. appended pages)", async () => {
+// p1r02 / p2r05 use a double-quoted src (no backslash escapes): v6.2.8's fixed
+// offsets chopped "h" and "g" -> "ttps://dyncdn.me/.../poster_opt.jp".
+// p1r03 has no onmouseover at all -> v6.2.8 left src="".
+test("(c1) every thumbnail src is a well-formed absolute URL (incl. appended pages) [guards bug B]", async () => {
     const { page, context } = await open();
     try {
         await scrollToEnd(page);
@@ -231,7 +232,7 @@ knownBug("B", "(c1) every thumbnail src is a well-formed absolute URL (incl. app
     }
 });
 
-knownBug("B", "(c2) double-quoted onmouseover src still yields the real thumbnail", async () => {
+test("(c2) double-quoted onmouseover src still yields the real thumbnail [guards bug B]", async () => {
     const { page, context } = await open();
     try {
         const t = (await thumbnails(page)).find((x) => x.href === "/torrent/p1r02");
@@ -241,7 +242,7 @@ knownBug("B", "(c2) double-quoted onmouseover src still yields the real thumbnai
     }
 });
 
-knownBug("B", "(c3) row without onmouseover falls back to a loadable icon", async () => {
+test("(c3) row without onmouseover falls back to a loadable icon [guards bug B]", async () => {
     const { page, context } = await open();
     try {
         await page.waitForTimeout(1000);
@@ -253,7 +254,7 @@ knownBug("B", "(c3) row without onmouseover falls back to a loadable icon", asyn
     }
 });
 
-knownBug("A", "(c4) broken thumbnail URL (404) falls back to a loadable icon", async () => {
+test("(c4) broken thumbnail URL (404) falls back to a loadable icon [guards bug A]", async () => {
     const { page, context } = await open();
     try {
         let t;

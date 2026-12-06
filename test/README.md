@@ -6,7 +6,7 @@ It needs no live RARBG mirror, no Tampermonkey and no network.
 ```sh
 npm ci
 npm test            # tests for known bugs are reported as TODO; exits 0 on main
-npm run test:strict # those same tests are enforced; exits 1 until bugs A-C are fixed
+npm run test:strict # those same tests are enforced; exits 1 until bug C is fixed
 ```
 
 `EXPECT_FAIL=0 npm test` is the same as strict mode. `HARNESS_DEBUG=1` echoes the page console.
@@ -30,13 +30,16 @@ npm run test:strict # those same tests are enforced; exits 1 until bugs A-C are 
 On a machine without that Chromium build, run `npx playwright-core install chromium` once.
 That command downloads about 150 MB.
 
-## Known-bug tests on main (v6.2.8)
+## Known-bug tests
 
-| Test                                                                    | Bug                                                                                                      |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| b2: stops on last page                                                  | C: page-1-derived `#pager_links > a:nth-child(2)` matches the "1" link on page 4, so page 5 is requested |
-| c1: well-formed src, c2: double-quoted src, c3: no-onmouseover fallback | B: fixed-offset slicing of `onmouseover`                                                                 |
-| c4: 404 thumbnail falls back to icon                                    | A: no `onerror` handler (`onLoad` typo)                                                                  |
+As of this branch (rebased on main after #76 and #77), only one test is still a known bug:
+
+| Test                                 | Bug                                                                                                          | Status                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| b2: stops on last page               | C: the page-1-derived `#pager_links > a:nth-child(2)` matches the "1" link on page 4, so page 5 is requested | **fails on main** (TODO in `npm test`)        |
+| c1, c2, c3                           | B: fixed-offset slicing of `onmouseover`                                                                     | failed on v6.2.8, passes after #76 (enforced) |
+| c4: 404 thumbnail falls back to icon | A: no `onerror` handler (`onLoad` typo)                                                                      | failed on v6.2.8, passes after #76 (enforced) |
+| b3, b4                               | C / D guards                                                                                                 | pass on main (enforced)                       |
 
 Bug D doesn't reproduce with this column layout. b4 guards column alignment after appends.
 When a fix lands, remove the `knownBug(...)` wrapper from its test so the test is always enforced.

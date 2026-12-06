@@ -1,29 +1,46 @@
 // Loads rarbg-enhancer.user.js into a Playwright Chromium page the way
 // Tampermonkey would: GM_* stubs + @require libs (local copies in test/vendor)
-// + the userscript, all in one function scope, injected at document-idle.
+// (resolved from the header) + the userscript, all in one function scope, injected at document-idle.
 //
 // Network policy: only the local fixture server is reachable. dyncdn.me image
 // URLs get a 1x1 PNG, except the designated broken thumbnail (404). Every other
 // external request is aborted, so tests never touch the internet.
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { chromium } from "playwright-core";
 import { BROKEN_THUMB_ID } from "../fixtures/build-fixtures.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const vendor = (f) => readFileSync(join(root, "test", "vendor", f), "utf8");
+const USERSCRIPT = join(root, "rarbg-enhancer.user.js");
 
-// Order matches the @require block in the userscript header. ocrad.js (1.5 MB,
-// captcha OCR only) is replaced by a stub; it is never used on list pages.
-const REQUIRES = [
-    vendor("jquery-3.4.0.min.js"),
-    vendor("infinite-scroll.pkgd.min.js"),
-    vendor("mousetrap.min.js"),
-    vendor("GM_fetch.js"),
-    "var OCRAD = function () { return ''; };",
-    vendor("gm_config.js"),
-];
+// ocrad.js (1.5 MB, captcha OCR only) is replaced by a stub; it is never used on list pages.
+const STUBS = { "ocrad.js": "var OCRAD = function () { return ''; };" };
+
+/**
+ * Resolve the userscript's @require lines (in header order) to local copies in
+ * test/vendor/<basename>. If the URL carries an SRI fragment (#sha256=...), the
+ * local copy must match it, so a changed @require fails loudly instead of
+ * silently testing against a stale library.
+ */
+function loadRequires(userscript) {
+    const urls = [...userscript.matchAll(/^\/\/\s*@require\s+(\S+)/gm)].map((m) => m[1]);
+    return urls.map((url) => {
+        const [base, fragment = ""] = url.split("#");
+        const name = basename(new URL(base).pathname);
+        if (STUBS[name]) return STUBS[name];
+        const file = join(root, "test", "vendor", name);
+        if (!existsSync(file)) throw new Error(`@require ${url} has no local copy at test/vendor/${name}`);
+        const buf = readFileSync(file);
+        const sri = /sha256=([A-Za-z0-9+/=]+)/.exec(fragment);
+        if (sri) {
+            const got = createHash("sha256").update(buf).digest("base64");
+            if (got !== sri[1]) throw new Error(`test/vendor/${name} sha256 ${got} != @require SRI ${sri[1]}`);
+        }
+        return buf.toString("utf8");
+    });
+}
 
 const PNG_1x1 = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -59,9 +76,9 @@ const GM_STUBS = `
 `;
 
 function buildBundle() {
-    const userscript = readFileSync(join(root, "rarbg-enhancer.user.js"), "utf8");
+    const userscript = readFileSync(USERSCRIPT, "utf8");
     // Same shape as Tampermonkey's sandbox: @require libs and the script share one scope.
-    return `${GM_STUBS}\n${REQUIRES.join("\n;\n")}\n;(function () {\n${userscript}\n}).call(window);\n//# sourceURL=rarbg-enhancer.user.js`;
+    return `${GM_STUBS}\n${loadRequires(userscript).join("\n;\n")}\n;(function () {\n${userscript}\n}).call(window);\n//# sourceURL=rarbg-enhancer.user.js`;
 }
 
 export async function launchBrowser() {
