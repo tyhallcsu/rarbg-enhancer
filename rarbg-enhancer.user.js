@@ -993,6 +993,42 @@ iframe#GM_config {
 
                 if (GM_config.get("infiniteScrolling") && !isOnTop10page) {
                     // infiniteScrolling
+                    /**
+                     * Find the "next page" URL inside a (live or fetched) results document.
+                     * Re-evaluated against every newly loaded page so page 2+ never reuses
+                     * selectors that were computed from page 1's pager positions.
+                     * @param {Document} doc
+                     * @param {string} baseUrl - URL the document was loaded from (for relative hrefs)
+                     * @returns {string|undefined} absolute URL (hash stripped), or undefined on the last page
+                     */
+                    function findNextPageUrl(doc, baseUrl) {
+                        if (!doc || !doc.querySelector) return undefined;
+                        let nextA = doc.querySelector('a[title="next page"]');
+                        const pager = doc.querySelector("#pager_links");
+                        if (!nextA && pager) {
+                            // the anchor right after the <b> current-page marker
+                            const current = Array.from(pager.children).find((el) => el.tagName === "B");
+                            let sib = current ? current.nextElementSibling : null;
+                            while (sib && sib.tagName !== "A") sib = sib.nextElementSibling;
+                            nextA = sib;
+                        }
+                        if (!nextA && pager) {
+                            nextA = Array.from(pager.querySelectorAll("a")).find(
+                                (a) => a.textContent.trim() === ">>"
+                            );
+                        }
+                        const href = nextA && nextA.getAttribute("href");
+                        if (!href || href.trim().startsWith("javascript:") || href.trim() === "#") return undefined;
+                        try {
+                            const url = new URL(href, baseUrl || location.href);
+                            url.hash = "";
+                            return url.href;
+                        } catch (e) {
+                            console.warn("[infiniteScroll] bad next-page href:", href, e);
+                            return undefined;
+                        }
+                    }
+
                     (function makeInfiniteScroll() {
                         const tbody = [
                             "div.content-rounded table.lista-rounded tbody:nth-child(1) tr:nth-child(2) td:nth-child(1) > table.lista2t:nth-child(9) > tbody",
@@ -1003,34 +1039,43 @@ iframe#GM_config {
                             "td:nth-child(2) div.content-rounded table.lista-rounded tbody:nth-child(1) > tr:nth-child(3)",
                         ];
 
-                        var nextPageSelectors = ['a[title="next page"]'];
-                        const indexOfCurrentPage = [...document.querySelectorAll("#pager_links > *")]
-                            .map((x) => x.tagName)
-                            .indexOf("B");
-                        if (indexOfCurrentPage >= 0) {
-                            nextPageSelectors = [
-                                ...nextPageSelectors,
-                                `#pager_links > a:nth-child(${indexOfCurrentPage + 2})`,
-                            ];
-                        }
+                        const normalizeUrl = (u) => {
+                            try {
+                                const url = new URL(u, location.href);
+                                url.hash = "";
+                                return url.href;
+                            } catch (e) {
+                                return String(u);
+                            }
+                        };
+                        // URLs already loaded (page 1 included) — never load the same page twice
+                        const loadedUrls = new Set([normalizeUrl(location.href)]);
+                        // most recently loaded document + its URL; the next URL is read from it
+                        let lastDoc = document;
+                        let lastDocUrl = location.href;
+                        let reachedEnd = false;
 
-                        // finding the "next page" link
-                        const pageLinks = document.querySelectorAll("#pager_links > a");
-                        const pageTextsIndex = [...pageLinks].map((a) => a.innerText).indexOf(">>");
-                        if (pageTextsIndex >= 0) {
-                            nextPageSelectors = [
-                                ...nextPageSelectors,
-                                `#pager_links > a:nth-child(${pageTextsIndex + 1})`,
-                            ];
+                        const nextPagePath = function () {
+                            const next = findNextPageUrl(lastDoc, lastDocUrl);
+                            if (!next || loadedUrls.has(next)) return undefined;
+                            return next;
+                        };
+
+                        if (!nextPagePath()) {
+                            console.log("[infiniteScroll] no next page link found, not enabling infinite scroll");
+                            return;
                         }
-                        nextPageSelectors = [...nextPageSelectors, "#pager_links > a:last-child"];
 
                         const container =
                             tbodyEls[0].parentElement || getElementsByXPath("//table[@class='lista2t']")[0];
                         const infscrollOptions = {
-                            path: nextPageSelectors.join(", "),
+                            path: nextPagePath,
                             append: tbody.join(", "), // the table
                             hideNav: nav.join(", "),
+                            responseType: "document",
+                            // built-in checkLastPage runs before our 'load' listener (stale lastDoc),
+                            // so the last-page check is done in our own 'load' handler instead
+                            checkLastPage: false,
                             scrollThreshold: 600,
                         };
                         console.log("infinitescroll options:", infscrollOptions);
@@ -1043,26 +1088,118 @@ iframe#GM_config {
                         // highlighter pokes this handle to force a load when needed.
                         unsafeWindow.__infScroll = infScroll;
 
+                        const columnCount = () =>
+                            Math.max(1, tbodyEls[0].querySelector("tr") ? tbodyEls[0].querySelector("tr").children.length : 1);
+
+                        function addStatusRow(className, contentEl) {
+                            const tr = document.createElement("tr");
+                            tr.className = className;
+                            const td = document.createElement("td");
+                            td.colSpan = columnCount();
+                            td.setAttribute("align", "center");
+                            td.style.padding = "8px";
+                            td.appendChild(contentEl);
+                            tr.appendChild(td);
+                            tbodyEls[0].appendChild(tr);
+                            return tr;
+                        }
+
+                        function addEndRow() {
+                            if (tbodyEls[0].querySelector("tr.rb-end-of-results")) return;
+                            addStatusRow("rb-end-of-results", document.createTextNode("End of results"));
+                        }
+
+                        // track the freshly loaded document so the path function reads page N's pager
+                        infScroll.on("load", function (response, path) {
+                            loadedUrls.add(normalizeUrl(path));
+                            if (response && response.URL) loadedUrls.add(normalizeUrl(response.URL));
+                            if (response && response.querySelector) {
+                                lastDoc = response;
+                                lastDocUrl = path;
+                            }
+                            if (!nextPagePath()) {
+                                infScroll.lastPageReached(response, path);
+                            }
+                        });
+
+                        infScroll.on("last", function () {
+                            reachedEnd = true;
+                            // if the last page is still being appended, the append handler adds the row
+                            if (!infScroll.isLoading) addEndRow();
+                        });
+
+                        infScroll.on("error", function (error, path) {
+                            console.warn("[infiniteScroll] failed to load", path, error);
+                            if (tbodyEls[0].querySelector("tr.rb-load-more")) return;
+                            const link = document.createElement("a");
+                            link.href = "#";
+                            link.textContent = "Load more";
+                            const row = addStatusRow("rb-load-more", link);
+                            link.addEventListener(
+                                "click",
+                                function (e) {
+                                    e.preventDefault();
+                                    row.remove();
+                                    infScroll.canLoad = true;
+                                    infScroll.loadNextPage();
+                                },
+                                { once: true }
+                            );
+                        });
+
                         // upon appending a new page
                         infScroll.on("append", function (response, path, items) {
-                            if (items.length) {
-                                const lista2s = items[0].querySelectorAll(".lista2");
-                                for (const lista2 of lista2s) {
-                                    tbodyEls[0].appendChild(lista2);
-                                    const columnCells = Array.from(lista2.childNodes).filter(
-                                        (x) => x.nodeName !== "#text"
-                                    );
-                                    appendColumnCell(columnCells[1]);
+                            for (const item of Array.from(items || [])) {
+                                if (item === tbodyEls[0]) continue;
+                                // column index of "File" in the NEW page's own header (rows arrive without our extra columns)
+                                let fileIdx = -1;
+                                try {
+                                    fileIdx = getColumnIndex(item, "File");
+                                } catch (error) {
+                                    console.warn("[infiniteScroll] could not read header of appended page", error);
+                                }
+                                if (fileIdx < 0) fileIdx = 1;
+
+                                const rows = Array.from(item.querySelectorAll("tr.lista2"));
+                                for (const row of rows) {
+                                    tbodyEls[0].appendChild(row);
+                                    const cells = Array.from(row.children);
+                                    const fileCell = cells[fileIdx] || cells[1];
+                                    if (fileCell) {
+                                        try {
+                                            appendColumnCell(fileCell);
+                                        } catch (error) {
+                                            console.warn("[infiniteScroll] could not add DL/ML cell", error);
+                                        }
+                                    }
+                                }
+
+                                // remove the appended duplicate header table/tbody (only header rows left)
+                                if (item.isConnected && !item.querySelector("tr.lista2")) {
+                                    const parentTable = item.parentElement;
+                                    item.remove();
+                                    if (
+                                        parentTable &&
+                                        parentTable !== container &&
+                                        parentTable.tagName === "TABLE" &&
+                                        !parentTable.querySelector("tr")
+                                    ) {
+                                        parentTable.remove();
+                                    }
                                 }
                             }
 
+                            // thumbnails for the new rows (idempotent; the MutationObserver also covers this)
                             try {
-                                // remove extra appended headers
-                                tbodyEls[0].nextElementSibling.remove();
-                            } catch (error) {}
+                                appendColumn(tbodyEls[0], "Thumbnails", "Cat.", addThumbnailColumn);
+                            } catch (error) {
+                                console.warn("[infiniteScroll] could not add thumbnails to new rows", error);
+                            }
 
                             // filter the new torrents that just arrived
                             updateSearch();
+
+                            if (reachedEnd) addEndRow();
                         });
                     })();
                 }
@@ -2292,6 +2429,10 @@ iframe#GM_config {
      * @return {*}
      */
     function appendColumnCell(prevColCell) {
+        if (!prevColCell || !prevColCell.closest("tr.lista2")) {
+            console.warn("appendColumnCell: no cell/row to append the DL-ML column to", prevColCell);
+            return;
+        }
         if (prevColCell.closest("tr.lista2").querySelector(".has-torrent-DL-ML"))
             // check that the same row doesn't already have DL-ML
             return;
