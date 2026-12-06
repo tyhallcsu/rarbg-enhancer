@@ -314,3 +314,130 @@ test("(t6) modal badge shows the @version from the userscript header", async () 
         await context.close();
     }
 });
+
+// ---------------------------------------------------------- hover gallery (v6.4)
+
+/**
+ * Settle /movies/ thumbnails, then pick the first row whose detail page gave >= 2 images
+ * (even ids serve rargb-detail-poster.html: a thetvdb banner + 3 lookmyimg .th.png shots).
+ * The harness PNG is 4x6, so the img is enlarged to 200x120 to give the scrub bands room.
+ * Returns the img's viewport box and its gallery size.
+ */
+async function galleryThumb(page) {
+    await settleThumbnails(page);
+    const box = await page.evaluate(() => {
+        const img = [...document.querySelectorAll("img.preview-image[data-rbhl-gallery]")].find(
+            (i) => i.getAttribute("data-thumb-state") === "loaded" && Number(i.getAttribute("data-rbhl-gallery")) >= 2
+        );
+        if (!img) return null;
+        img.id = "hover-under-test";
+        img.style.width = "200px";
+        img.style.height = "120px";
+        img.style.maxWidth = "none";
+        img.style.maxHeight = "none";
+        img.scrollIntoView({ block: "center" });
+        const r = img.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height, n: Number(img.getAttribute("data-rbhl-gallery")) };
+    });
+    // the scroll above fires "scroll" (hides any preview); let it pass before hovering
+    await page.waitForTimeout(100);
+    return box;
+}
+
+const hoverSrc = (page) => page.evaluate(() => document.getElementById("hover-under-test").getAttribute("src"));
+const previewState = (page) =>
+    page.evaluate(() => {
+        const box = document.getElementById("rbhl-hover-preview");
+        if (!box) return { exists: false, visible: false };
+        const r = box.getBoundingClientRect();
+        const img = box.querySelector("img");
+        return {
+            exists: true,
+            visible: getComputedStyle(box).display !== "none" && r.width > 0 && r.height > 0,
+            rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+            vw: document.documentElement.clientWidth,
+            vh: document.documentElement.clientHeight,
+            src: img ? img.getAttribute("src") : null,
+            state: box.getAttribute("data-state"),
+            pointerEvents: getComputedStyle(box).pointerEvents,
+        };
+    });
+
+test("(h1) scrubbing: 10% and 90% across a multi-image thumbnail show different images", async () => {
+    const { page, context, errors } = await open("/movies/");
+    try {
+        const box = await galleryThumb(page);
+        assert.ok(box, "no thumbnail with a >= 2 image gallery on /movies/");
+        const y = box.y + box.h / 2;
+        await page.mouse.move(box.x + box.w * 0.1, y, { steps: 2 });
+        await page.waitForTimeout(80);
+        const left = await hoverSrc(page);
+        await page.mouse.move(box.x + box.w * 0.9, y, { steps: 4 });
+        await page.waitForTimeout(80);
+        const right = await hoverSrc(page);
+        assert.notEqual(left, right, `same src at 10% and 90%: ${left}`);
+        assert.match(right, /^https:\/\/lookmyimg\.com\/.+\.th\.png$/, "90% should show the last screenshot's small url");
+        const bar = await page.evaluate(() => {
+            const b = document.getElementById("rbhl-scrub-bar");
+            return b && { shown: getComputedStyle(b).display !== "none", n: b.children.length,
+                on: [...b.children].findIndex((s) => s.classList.contains("on")) };
+        });
+        assert.deepEqual(bar, { shown: true, n: box.n, on: box.n - 1 });
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
+
+test("(h2) after 300 ms hover a full-res preview is visible inside the viewport", async () => {
+    const { page, context } = await open("/movies/");
+    try {
+        const box = await galleryThumb(page);
+        assert.ok(box, "no thumbnail with a >= 2 image gallery on /movies/");
+        await page.mouse.move(box.x + box.w * 0.9, box.y + box.h / 2, { steps: 3 });
+        await page.waitForTimeout(300);
+        const small = await hoverSrc(page);
+        // wait for the full-res swap (the stub host answers instantly)
+        let p = await previewState(page);
+        for (let i = 0; i < 20 && p.state !== "full"; i++) {
+            await page.waitForTimeout(50);
+            p = await previewState(page);
+        }
+        assert.ok(p.visible, "preview not visible: " + JSON.stringify(p));
+        assert.equal(p.pointerEvents, "none");
+        assert.ok(
+            p.rect.left >= 0 && p.rect.top >= 0 && p.rect.right <= p.vw && p.rect.bottom <= p.vh,
+            "preview outside the viewport: " + JSON.stringify(p)
+        );
+        assert.equal(p.state, "full");
+        assert.equal(p.src, small.replace(/\.th\.png$/, ".png"), "preview should show the derived full-res url");
+    } finally {
+        await context.close();
+    }
+});
+
+test("(h3) mouseleave restores image 0 and hides the preview", async () => {
+    const { page, context } = await open("/movies/");
+    try {
+        const box = await galleryThumb(page);
+        assert.ok(box, "no thumbnail with a >= 2 image gallery on /movies/");
+        const original = await hoverSrc(page);
+        const y = box.y + box.h / 2;
+        await page.mouse.move(box.x + box.w * 0.9, y, { steps: 3 });
+        await page.waitForTimeout(300);
+        assert.notEqual(await hoverSrc(page), original, "scrub did not change the image");
+        assert.ok((await previewState(page)).visible, "preview not shown before leaving");
+        // leave to the left, outside the thumbnail
+        await page.mouse.move(Math.max(1, box.x - 150), y, { steps: 3 });
+        await page.waitForTimeout(100);
+        assert.equal(await hoverSrc(page), original);
+        assert.equal((await previewState(page)).visible, false, "preview still visible after mouseleave");
+        const barShown = await page.evaluate(() => {
+            const b = document.getElementById("rbhl-scrub-bar");
+            return !!b && getComputedStyle(b).display !== "none";
+        });
+        assert.equal(barShown, false, "scrub bar still visible after mouseleave");
+    } finally {
+        await context.close();
+    }
+});
