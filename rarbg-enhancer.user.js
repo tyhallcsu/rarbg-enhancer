@@ -808,26 +808,19 @@ iframe#GM_config {
      * @author https://stackoverflow.com/a/17762789/7771202 */
     const PlaySound = (function () {
         const df = document.createDocumentFragment();
-        // Browsers reject audio.play() before a user gesture (NotAllowedError).
-        let userGesture = false;
-        const markGesture = function () {
-            userGesture = true;
-        };
-        ["pointerdown", "keydown"].forEach(function (ev) {
-            document.addEventListener(ev, markGesture, { capture: true, passive: true });
-        });
         return function Sound(src) {
             var snd = new Audio(src);
             df.appendChild(snd); // keep in fragment until finished playing
             snd.addEventListener("ended", function () {
                 if (snd.parentNode === df) df.removeChild(snd);
             });
-            if (userGesture) {
-                try {
-                    var pr = snd.play();
-                    if (pr && typeof pr.catch === "function") pr.catch(function () {});
-                } catch (e) {}
-            }
+            // Always attempt playback: the browser decides whether autoplay is allowed
+            // (sticky activation, media engagement, site settings). A NotAllowedError
+            // rejection is swallowed so it never surfaces as an unhandled rejection.
+            try {
+                var pr = snd.play();
+                if (pr && typeof pr.catch === "function") pr.catch(function () {});
+            } catch (e) {}
             return snd;
         };
     })();
