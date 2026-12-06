@@ -1195,6 +1195,12 @@ iframe#GM_config {
                         // events stop firing and InfiniteScroll never advances. The
                         // highlighter pokes this handle to force a load when needed.
                         unsafeWindow.__infScroll = infScroll;
+                        // RBHighlighter's first pass ran before this instance existed; let it re-check
+                        try {
+                            window.dispatchEvent(new CustomEvent("rb:infscroll-ready"));
+                        } catch (e) {
+                            if (debug) console.warn("[infiniteScroll] rb:infscroll-ready dispatch failed", e);
+                        }
 
                         // status messages ("End of results" / "Load more") live in a div right after
                         // the torrents table, so the table only ever holds the header row + torrent rows
@@ -3810,25 +3816,115 @@ iframe#GM_config {
         // bottom), no scroll events fire and InfiniteScroll never advances.
         // Detect that case and call infScroll.loadNextPage() directly.
         //
-        // Capped to AUTO_LOAD_MAX consecutive auto-loads to prevent runaway if
-        // every fetched page is also fully filtered out. Counter resets on any
-        // user-initiated scroll.
-        var autoLoadCount = 0;
-        var lastEnsureCall = 0;
-        var AUTO_LOAD_MAX = 8;
+        // ensureScrollable() is re-checked after every highlight pass, when the
+        // infinite-scroll block announces window.__infScroll ("rb:infscroll-ready"),
+        // on the instance's request/load/append/last/error events, on resize, and
+        // when settings are applied from the modal. A bail for a transient reason
+        // (instance busy, min interval) schedules ONE retry instead of giving up.
+        //
+        // Runaway cap: after AUTO_LOAD_MAX consecutive auto-loads that left the
+        // page still not scrollable, stop and show a "Load more" status row with
+        // a hidden-row count. The counter resets on user scroll, on clicking any
+        // Load more link, when the page becomes scrollable, and on settings apply.
+        // (rbhl_autoLoadMax is an undocumented GM override, used by the tests.)
+        var AUTO_LOAD_MAX = (function () {
+            var n = parseInt(gv("rbhl_autoLoadMax", 8), 10);
+            return n > 0 ? n : 8;
+        })();
         var AUTO_LOAD_MIN_INTERVAL_MS = 750;
+        var CAP_CLASS = "rb-autoload-capped";
+        var autoLoadCount = 0;
+        var lastLoadStart = 0;
+        var ensureTimer = null;
+        var hookedInf = null;
+
+        function scheduleEnsure(delay) {
+            if (ensureTimer) return;
+            ensureTimer = setTimeout(function () {
+                ensureTimer = null;
+                ensureScrollable();
+            }, Math.max(0, delay || 0));
+        }
+
+        function hookInfScroll(inf) {
+            if (!inf || hookedInf === inf || typeof inf.on !== "function") return;
+            hookedInf = inf;
+            // any page request (scroll-driven, manual or ours) starts the min interval
+            inf.on("request", function () { lastLoadStart = Date.now(); });
+            inf.on("load", function () { scheduleEnsure(AUTO_LOAD_MIN_INTERVAL_MS); });
+            inf.on("append", function () { scheduleEnsure(0); });
+            inf.on("last", function () { removeCapNotice(); scheduleEnsure(0); });
+            inf.on("error", function () { scheduleEnsure(0); });
+        }
+
+        function removeCapNotice() {
+            var el = document.querySelector("." + CAP_CLASS);
+            if (el) el.remove();
+        }
+
+        function showCapNotice(inf) {
+            var total = document.querySelectorAll(".lista2t > tbody > tr.lista2").length;
+            var hidden = document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"]').length;
+            var label =
+                hidden + " of " + total + " rows hidden below " + settings.threshold + " seeders — ";
+            var div = document.querySelector("." + CAP_CLASS);
+            if (!div) {
+                // an error/empty-page "Load more" is already offered: don't add a second one
+                if (document.querySelector(".rb-load-more")) return;
+                var anchor = inf.element || document.querySelector(".lista2t");
+                if (!anchor) return;
+                div = document.createElement("div");
+                div.className = "rb-load-more " + CAP_CLASS;
+                div.style.textAlign = "center";
+                div.style.padding = "8px";
+                var span = document.createElement("span");
+                span.className = "rb-autoload-count";
+                var link = document.createElement("a");
+                link.href = "#";
+                link.textContent = "Load more";
+                link.addEventListener("click", function (e) {
+                    e.preventDefault();
+                    autoLoadCount = 0;
+                    div.remove();
+                    if (document.querySelector(".rb-end-of-results")) return;
+                    inf.canLoad = true;
+                    try {
+                        inf.loadNextPage();
+                    } catch (err) {
+                        if (DEBUG) console.warn("[RBHighlighter] loadNextPage threw:", err);
+                    }
+                });
+                div.appendChild(span);
+                div.appendChild(link);
+                anchor.insertAdjacentElement("afterend", div);
+            }
+            div.querySelector(".rb-autoload-count").textContent = label;
+        }
 
         function ensureScrollable() {
-            if (!settings.autoScrollAssist) return;
+            if (!settings.autoScrollAssist || !settings.hideBelow || !settings.enabled) {
+                removeCapNotice();
+                return;
+            }
             var inf = unsafeWindow.__infScroll;
+            // infinite scrolling disabled / not set up yet: "rb:infscroll-ready" re-calls us
             if (!inf) return;
-            // Don't pile loads on top of each other.
-            if (inf.isLoading) return;
-            // InfiniteScroll sets canLoad=false when there's no next page.
-            if (inf.canLoad === false) return;
-            if (autoLoadCount >= AUTO_LOAD_MAX) return;
-            var now = Date.now();
-            if (now - lastEnsureCall < AUTO_LOAD_MIN_INTERVAL_MS) return;
+            hookInfScroll(inf);
+            // last page reached (or a failed / empty page stopped loading)
+            if (inf.canLoad === false || document.querySelector(".rb-end-of-results")) {
+                removeCapNotice();
+                return;
+            }
+            // Don't pile loads on top of each other; retry once it settles.
+            if (inf.isLoading) {
+                scheduleEnsure(AUTO_LOAD_MIN_INTERVAL_MS);
+                return;
+            }
+            var wait = AUTO_LOAD_MIN_INTERVAL_MS - (Date.now() - lastLoadStart);
+            if (wait > 0) {
+                scheduleEnsure(wait);
+                return;
+            }
 
             var viewportH = window.innerHeight || document.documentElement.clientHeight;
             var contentH = document.documentElement.scrollHeight;
@@ -3840,20 +3936,35 @@ iframe#GM_config {
 
             var pageNotFillingViewport = contentH <= viewportH + 100;
             var atBottom = scrollY + viewportH >= contentH - threshold;
+            // Same trigger InfiniteScroll uses on scroll: the results table's bottom
+            // is within scrollThreshold of the viewport bottom. With every row hidden
+            // the page may still scroll (header/sidebar/footer), but nothing new
+            // would appear until the user happens to scroll, so load anyway.
+            var tableEl = inf.element && inf.element.getBoundingClientRect ? inf.element : null;
+            var tableNearBottom = tableEl ? tableEl.getBoundingClientRect().bottom - viewportH <= threshold : false;
 
-            if (pageNotFillingViewport || atBottom) {
-                lastEnsureCall = now;
-                autoLoadCount++;
-                if (DEBUG)
-                    console.log(
-                        "[RBHighlighter] ensureScrollable: load #" + autoLoadCount,
-                        { contentH: contentH, viewportH: viewportH, atBottom: atBottom }
-                    );
-                try {
-                    if (typeof inf.loadNextPage === "function") inf.loadNextPage();
-                } catch (e) {
-                    if (DEBUG) console.warn("[RBHighlighter] loadNextPage threw:", e);
-                }
+            if (!pageNotFillingViewport && !atBottom && !tableNearBottom) {
+                // the page scrolls again: this batch is done
+                autoLoadCount = 0;
+                removeCapNotice();
+                return;
+            }
+            if (autoLoadCount >= AUTO_LOAD_MAX) {
+                showCapNotice(inf);
+                return;
+            }
+            lastLoadStart = Date.now();
+            autoLoadCount++;
+            removeCapNotice();
+            if (DEBUG)
+                console.log(
+                    "[RBHighlighter] ensureScrollable: load #" + autoLoadCount,
+                    { contentH: contentH, viewportH: viewportH, atBottom: atBottom, tableNearBottom: tableNearBottom }
+                );
+            try {
+                if (typeof inf.loadNextPage === "function") inf.loadNextPage();
+            } catch (e) {
+                if (DEBUG) console.warn("[RBHighlighter] loadNextPage threw:", e);
             }
         }
 
@@ -3862,6 +3973,17 @@ iframe#GM_config {
         // engaged and we should let normal scroll-driven loading resume."
         var userScrollHandler = function () { autoLoadCount = 0; };
         window.addEventListener("scroll", userScrollHandler, { passive: true });
+        // any "Load more" click (ours or the infinite-scroll block's) starts a new batch
+        document.addEventListener(
+            "click",
+            function (e) {
+                var t = e.target;
+                if (t && t.closest && t.closest(".rb-load-more")) autoLoadCount = 0;
+            },
+            true
+        );
+        window.addEventListener("rb:infscroll-ready", function () { scheduleEnsure(0); });
+        window.addEventListener("resize", function () { scheduleEnsure(200); });
 
         function schedulePass() {
             if (passQueued) return;
@@ -3960,6 +4082,8 @@ iframe#GM_config {
         unsafeWindow.__rbhl = {
             settings: settings,
             apply: function () {
+                // settings changed (e.g. hideBelow / threshold): start a fresh auto-load batch
+                autoLoadCount = 0;
                 ensureStyle();
                 highlightTorrents();
             },
