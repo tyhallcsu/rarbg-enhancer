@@ -22,7 +22,8 @@
         "dashboard": "node scripts/build-dashboard.mjs",
         "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
         "test:color": "node --test test/color.test.mjs",
-        "ci": "npm run validate && npm run lint && npm run test --if-present",
+        "test:pager": "node --test test/pager.test.mjs",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
     },
