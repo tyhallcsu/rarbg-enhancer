@@ -207,6 +207,19 @@ npm run validate       # parse @-fields + JS syntax check
 npm run ci             # what GitHub Actions runs
 ```
 
+## Troubleshooting
+
+**Infinite scroll stops, skips or repeats a page**
+
+- Check that the `infiniteScrolling` setting is on (settings modal).
+- Reload the page; if the mirror showed a Cloudflare/CAPTCHA check, solve it in the tab first.
+- Still broken? [Open an issue](https://github.com/tyhallcsu/rarbg-enhancer/issues) with the mirror URL and the browser console log.
+
+**Thumbnails are blank**
+
+- The image host may be blocking requests from your network or mirror. Try another mirror.
+- Toggle `largeThumbnails` with the backtick (`` ` ``) key, or in settings, then reload.
+
 ## Credits
 
 - **Dynamic seeder-column highlighting (v5)** — [sharmanhall](https://greasyfork.org/scripts/493324)
