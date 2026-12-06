@@ -107,10 +107,11 @@ export async function launchBrowser() {
 
 /**
  * Open a fixture page with the userscript injected. `url` should be on SITE_ORIGIN;
- * pass the local server's origin as `serverOrigin`.
+ * pass the local server's origin as `serverOrigin`. `beforeInject(page)` (optional) runs
+ * after the page loads and before the userscript is injected.
  * @returns {{page, errors: string[], consoleErrors: string[], imageRequests: string[]}}
  */
-export async function openWithUserscript(browser, url, { gmPreset = {}, serverOrigin } = {}) {
+export async function openWithUserscript(browser, url, { gmPreset = {}, serverOrigin, beforeInject } = {}) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const imageRequests = [];
     await context.route("**/*", async (route) => {
@@ -153,6 +154,8 @@ export async function openWithUserscript(browser, url, { gmPreset = {}, serverOr
         { preset: gmPreset, version: userscriptVersion(), meta }
     );
     await page.goto(url, { waitUntil: "load" });
+    // optional DOM tweak a test needs before the userscript runs (see test/run.mjs (s1)/(s2))
+    if (beforeInject) await beforeInject(page);
     // @run-at document-idle
     // Inline <script> runs synchronously on insertion; remove it right away (as
     // Tampermonkey does) so the script's own XPath text searches never see it.

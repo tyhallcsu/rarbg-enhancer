@@ -39,9 +39,9 @@ after(async () => {
     if (server) await server.close();
 });
 
-async function open(path) {
+async function open(path, { gmPreset = {}, beforeInject } = {}) {
     server.requests.length = 0;
-    return openWithUserscript(browser, SITE_ORIGIN + path, { serverOrigin: server.origin });
+    return openWithUserscript(browser, SITE_ORIGIN + path, { serverOrigin: server.origin, gmPreset, beforeInject });
 }
 
 /** list-page requests (everything except detail pages and static assets) */
@@ -376,11 +376,20 @@ test("(h1) scrubbing: 10% and 90% across a multi-image thumbnail show different 
         await page.waitForTimeout(80);
         const right = await hoverSrc(page);
         assert.notEqual(left, right, `same src at 10% and 90%: ${left}`);
-        assert.match(right, /^https:\/\/lookmyimg\.com\/.+\.th\.png$/, "90% should show the last screenshot's small url");
+        assert.match(
+            right,
+            /^https:\/\/lookmyimg\.com\/.+\.th\.png$/,
+            "90% should show the last screenshot's small url"
+        );
         const bar = await page.evaluate(() => {
             const b = document.getElementById("rbhl-scrub-bar");
-            return b && { shown: getComputedStyle(b).display !== "none", n: b.children.length,
-                on: [...b.children].findIndex((s) => s.classList.contains("on")) };
+            return (
+                b && {
+                    shown: getComputedStyle(b).display !== "none",
+                    n: b.children.length,
+                    on: [...b.children].findIndex((s) => s.classList.contains("on")),
+                }
+            );
         });
         assert.deepEqual(bar, { shown: true, n: box.n, on: box.n - 1 });
         assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
@@ -437,6 +446,94 @@ test("(h3) mouseleave restores image 0 and hides the preview", async () => {
             return !!b && getComputedStyle(b).display !== "none";
         });
         assert.equal(barShown, false, "scrub bar still visible after mouseleave");
+    } finally {
+        await context.close();
+    }
+});
+
+// ---------------------------------------------------------- auto-scroll assist (hide below threshold)
+
+// Every /movies/ fixture row has < 300 seeders, so this threshold hides all of them:
+// the results table collapses to its header and nothing new appears without a load.
+const HIDE_ALL = { rbhl_hideBelow: true, rbhl_threshold: 100000, rbhl_autoScrollAssist: true };
+
+/**
+ * The captured fixture's "S." header link has href="" (as served on 2026-12-06), so the
+ * highlighter's seeder-column lookup (a[href*="seeders"]) finds nothing and hides no rows.
+ * The 2026-12-06 live report had rows hidden, i.e. a seeders sort link was present there;
+ * give the S. header that link so these tests exercise the hide-below path.
+ */
+const seedersSortLink = (page) =>
+    page.evaluate(() => {
+        for (const a of document.querySelectorAll(".lista2t a.anal")) {
+            if (a.textContent.trim() === "S.") a.setAttribute("href", "/movies/?order=seeders&by=DESC");
+        }
+    });
+
+/** Poll (no scrolling) until `cond()` is true or the timeout passes. */
+async function waitFor(page, cond, timeoutMs = 10000) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+        if (await cond()) return true;
+        await page.waitForTimeout(200);
+    }
+    return cond();
+}
+
+const autoState = (page) =>
+    page.evaluate(() => {
+        const capped = document.querySelector(".rb-autoload-capped");
+        return {
+            rows: document.querySelectorAll(".lista2t > tbody > tr.lista2").length,
+            hidden: document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"]').length,
+            scrollY: window.scrollY,
+            end: !!document.querySelector(".rb-end-of-results"),
+            capped: capped ? capped.textContent.trim() : null,
+        };
+    });
+
+test("(s1) hide-below hides every row: pages 2 and 3 auto-load without scrolling, then it stops", async () => {
+    const { page, context, errors } = await open("/movies/", { gmPreset: HIDE_ALL, beforeInject: seedersSortLink });
+    try {
+        const reached = await waitFor(page, async () => (await autoState(page)).end);
+        assert.ok(reached, `End of results never shown; requests: ${listRequests().join(", ")}`);
+        // nothing more may be requested after the last page
+        await page.waitForTimeout(2500);
+        assert.deepEqual(listRequests(), ["/movies/", "/movies/2/", "/movies/3/"]);
+        const s = await autoState(page);
+        assert.equal(s.rows, 24);
+        assert.equal(s.hidden, 24);
+        assert.equal(s.scrollY, 0, "test must not scroll");
+        assert.equal(s.capped, null, "cap notice shown although the last page was reached");
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
+
+test("(s2) auto-load cap: stops after rbhl_autoLoadMax loads, shows count + Load more, which resumes", async () => {
+    const { page, context, errors } = await open("/movies/", {
+        gmPreset: { ...HIDE_ALL, rbhl_autoLoadMax: 1 },
+        beforeInject: seedersSortLink,
+    });
+    try {
+        const capped = await waitFor(page, async () => (await autoState(page)).capped !== null);
+        assert.ok(capped, `cap notice never shown; requests: ${listRequests().join(", ")}`);
+        await page.waitForTimeout(2000);
+        assert.deepEqual(listRequests(), ["/movies/", "/movies/2/"], "loaded past the cap");
+        let s = await autoState(page);
+        assert.equal(s.capped, "16 of 16 rows hidden below 100000 seeders \u2014 Load more");
+        assert.equal(s.end, false);
+        await page.click(".rb-autoload-capped a");
+        const reached = await waitFor(page, async () => (await autoState(page)).end);
+        assert.ok(reached, `End of results never shown after Load more; requests: ${listRequests().join(", ")}`);
+        await page.waitForTimeout(2000);
+        assert.deepEqual(listRequests(), ["/movies/", "/movies/2/", "/movies/3/"]);
+        s = await autoState(page);
+        assert.equal(s.rows, 24);
+        assert.equal(s.capped, null, "cap notice still shown at the end");
+        assert.equal(s.scrollY, 0, "test must not scroll");
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
     } finally {
         await context.close();
     }
