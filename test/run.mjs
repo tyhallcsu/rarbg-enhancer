@@ -744,6 +744,8 @@ const filterState = (page) =>
             below: rows.filter((r) => r.getAttribute("data-rb-below") === "1").map(title),
             ignored: rows.filter((r) => r.getAttribute("data-rb-ign") === "1").map(title),
             stored: window.__GM_STORE__.rbhl_filters,
+            // the filters this page uses (#25: a category preset / per-tab override, else rbhl_filters)
+            effective: window.__rbhl.filters.get(),
         };
     });
 const setFilters = (page, obj) => page.evaluate((o) => window.__rbhlPanel.setFilterState(o), obj);
@@ -1031,5 +1033,472 @@ test("(pr2) unknown / damaged preset stores never throw: inline notice, bad pres
         assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
     } finally {
         await context.close();
+    }
+});
+
+// ---------------------------------------------------------- per-category default presets (#25)
+// Model: auto-apply never writes GM storage. A page's filters = this tab's override for its category
+// (sessionStorage) ?? the category's mapped preset ?? rbhl_filters (the user's own filters), where the
+// first two count only while the category has an active preset. Includes the review repros of PR #111
+// (D1-D5). GM storage is shared by every tab of the script: the harness gives each page its own copy,
+// so multi-tab tests mirror one tab's store into the others after each step (syncGm).
+
+const CP_PRESETS = {
+    v: 1,
+    presets: [
+        { id: "psmall", name: "Small files", filters: { maxSize: "5 GB" }, created: 1 },
+        { id: "phd", name: "HD only", filters: { include: "1080p" }, created: 2 },
+    ],
+};
+const cpNote = (page) =>
+    page.evaluate(() => {
+        const host = document.getElementById("rbhl-host");
+        const n = host && host.shadowRoot ? host.shadowRoot.querySelector('[data-role="cp-note"]') : null;
+        // text of the parts not marked hidden (the panel may be closed, so no innerText)
+        const text = (el) => [...el.childNodes].map((c) => (c.nodeType === 3 ? c.textContent : c.hidden ? "" : text(c))).join("");
+        return n ? { hidden: n.hasAttribute("hidden"), text: text(n).replace(/\s+/g, " ").trim() } : null;
+    });
+const cpSession = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem("rbhl_catPresetSession") || "null"));
+const gmStore = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__GM_STORE__)));
+// another tab wrote GM storage: copy its store into this tab's
+const syncGm = (page, store) =>
+    page.evaluate((st) => {
+        const cur = window.__GM_STORE__;
+        Object.keys(cur).forEach((k) => delete cur[k]);
+        Object.assign(cur, st);
+    }, store);
+// "reload" / "same tab": sessionStorage carried over before the userscript runs
+const seedSession = (v) => (p) => p.evaluate((x) => sessionStorage.setItem("rbhl_catPresetSession", x), typeof v === "string" ? v : JSON.stringify(v));
+const editFilter = async (page, key, value) => {
+    await page.evaluate(() => window.__rbhlPanel.open());
+    await page.locator(`#rbhl-host input[data-fkey="${key}"]`).fill(value);
+};
+const noErrors = (errors) => assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+const CP_MAP = { v: 1, map: { movies: "psmall", tv: "phd" } };
+
+test("(cp1) /movies/ with a mapped preset: applied before the first pass without writing rbhl_filters; undo / use preset again", async () => {
+    const mine = { v: 1, minSeeders: 0 };
+    const { page, context, errors } = await open("/movies/", {
+        gmPreset: { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: CP_MAP },
+    });
+    try {
+        let s = await filterState(page);
+        assert.equal(s.total, 8);
+        assert.equal(s.visible.length, 2, `visible: ${s.visible.join(" / ")}`);
+        assert.equal(s.filtered.length, 6);
+        assert.equal(s.effective.maxSize, "5 GB", "mapped preset is the page's filter state");
+        assert.deepEqual(s.stored, mine, "auto-apply never writes the user's own filters");
+        assert.equal(await page.evaluate(() => window.__rbhl.catPresets.pageCategory()), "movies");
+        let note = await cpNote(page);
+        assert.ok(note && !note.hidden, "auto-applied note shown");
+        assert.match(note.text, /^Auto-applied preset “Small files” for Movies · undo$/);
+        // the presets list labels the mapping; the panel shows the effective filters
+        await page.evaluate(() => window.__rbhlPanel.open());
+        const cats = await page.$$eval('#rbhl-host [data-role="presets"] .prow', (rows) =>
+            rows.map((r) => (r.querySelector('[data-role="preset-cats"]') || { textContent: "" }).textContent)
+        );
+        assert.deepEqual(cats, ["Movies", "TV"]);
+        assert.equal(await page.locator('#rbhl-host select[data-cpcat="movies"]').inputValue(), "psmall");
+        assert.equal(await page.locator('#rbhl-host input[data-cpauto]').isChecked(), true);
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="maxSize"]').inputValue(), "5 GB");
+        // undo: the user's own filters on Movies for the rest of this tab session
+        await page.click('#rbhl-host button[data-action="catpreset-undo"]');
+        s = await filterState(page);
+        assert.equal(s.filtered.length, 0);
+        assert.equal(s.visible.length, 8);
+        assert.equal(s.effective.maxSize, "");
+        assert.equal(s.effective.minSeeders, 0, "the user's own filters, exactly");
+        assert.deepEqual(s.stored, mine);
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="maxSize"]').inputValue(), "");
+        note = await cpNote(page);
+        assert.equal(note.hidden, false);
+        assert.match(note.text, /^Your filters for Movies in this tab \(preset “Small files”\) · use preset again$/);
+        let ss = await cpSession(page);
+        assert.deepEqual(Object.keys(ss.of), ["movies"]);
+        assert.equal(ss.of.movies.minSeeders, 0);
+        // use preset again: the override is dropped
+        await page.click('#rbhl-host button[data-action="catpreset-reuse"]');
+        s = await filterState(page);
+        assert.equal(s.effective.maxSize, "5 GB");
+        assert.equal(s.filtered.length, 6);
+        assert.deepEqual(s.stored, mine);
+        assert.deepEqual((await cpSession(page)).of, {});
+        assert.match((await cpNote(page)).text, /^Auto-applied preset “Small files” for Movies · undo$/);
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="maxSize"]').inputValue(), "5 GB");
+        assert.equal("rbhl_catPresetBase" in (await gmStore(page)), false, "no parked filters");
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+});
+
+test("(cp2) a manual filter change on a mapped category is this tab's override: sticks across an append and a reload, GM untouched", async () => {
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    let { page, context, errors } = await open("/movies/", { gmPreset: gm });
+    let ss;
+    let g;
+    try {
+        assert.equal((await filterState(page)).effective.maxSize, "5 GB", "auto-applied first");
+        await editFilter(page, "maxSize", "9999 GB");
+        let s = await filterState(page);
+        assert.equal(s.effective.maxSize, "9999 GB");
+        assert.equal(s.filtered.length, 0);
+        assert.equal(s.stored, undefined, "a per-category edit never becomes the user's own filters");
+        assert.match((await cpNote(page)).text, /^Your filters for Movies in this tab .* · use preset again$/);
+        ss = await cpSession(page);
+        assert.equal(ss.of.movies.maxSize, "9999 GB");
+        await appendNextPage(page);
+        await page.waitForTimeout(300);
+        s = await filterState(page);
+        assert.equal(s.total, 16);
+        assert.equal(s.effective.maxSize, "9999 GB", "append did not re-apply the category preset");
+        assert.equal(s.filtered.length, 0, "appended rows use the manual filters");
+        g = await gmStore(page);
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+    ({ page, context, errors } = await open("/movies/", { gmPreset: g, beforeInject: seedSession(ss) }));
+    try {
+        const s = await filterState(page);
+        assert.equal(s.effective.maxSize, "9999 GB", "reload did not re-apply over the manual edit");
+        assert.equal(s.filtered.length, 0);
+        assert.equal(s.stored, undefined);
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+});
+
+test("(cp3) auto-apply toggle: off -> nothing applied, on/off/mapping changes take effect at once; selects write rbhl_catPresets", async () => {
+    let { page, context, errors } = await open("/movies/", {
+        gmPreset: { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_catPresets: { v: 1, auto: false, map: { movies: "psmall" } } },
+    });
+    try {
+        let s = await filterState(page);
+        assert.equal(s.filtered.length, 0);
+        assert.equal(s.visible.length, 8);
+        assert.equal(s.stored, undefined, "filters untouched");
+        assert.equal((await cpNote(page)).hidden, true);
+        assert.equal(await page.evaluate(() => sessionStorage.getItem("rbhl_catPresetSession")), null);
+        await page.evaluate(() => window.__rbhlPanel.open());
+        const auto = page.locator('#rbhl-host input[data-cpauto]');
+        assert.equal(await auto.isChecked(), false);
+        // the switch's input is visually hidden under its slider: click it the way a label click would
+        await auto.evaluate((el) => el.click());
+        assert.equal(await auto.isChecked(), true);
+        s = await filterState(page);
+        assert.equal(s.filtered.length, 6, "turning auto-apply on applies the Movies preset now");
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="maxSize"]').inputValue(), "5 GB");
+        assert.equal((await cpNote(page)).hidden, false);
+        await page.locator('#rbhl-host select[data-cpcat="tv"]').selectOption("phd");
+        await page.locator('#rbhl-host select[data-cpcat="movies"]').selectOption("");
+        assert.deepEqual(await page.evaluate(() => window.__GM_STORE__.rbhl_catPresets), { v: 1, auto: true, map: { tv: "phd" } });
+        s = await filterState(page);
+        assert.equal(s.filtered.length, 0, "unmapping Movies shows the user's own filters now");
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="maxSize"]').inputValue(), "");
+        assert.equal((await cpNote(page)).hidden, true);
+        assert.equal(s.stored, undefined);
+        // rename keeps the mapping (by id); deleting the preset removes it
+        await page.locator('#rbhl-host .prow[data-preset-id="phd"] button[data-action="preset-rename"]').click();
+        await page.locator('#rbhl-host input[data-role="preset-rename"]').fill("Full HD");
+        await page.locator('#rbhl-host button[data-action="preset-rename-ok"]').click();
+        assert.equal((await page.evaluate(() => window.__GM_STORE__.rbhl_catPresets)).map.tv, "phd");
+        assert.equal(await page.locator('#rbhl-host select[data-cpcat="tv"] option:checked').textContent(), "Full HD");
+        await page.locator('#rbhl-host .prow[data-preset-id="phd"] button[data-action="preset-delete"]').click();
+        assert.deepEqual(await page.evaluate(() => window.__GM_STORE__.rbhl_catPresets), { v: 1, auto: true, map: {} });
+        assert.equal(await page.locator('#rbhl-host select[data-cpcat="tv"]').inputValue(), "");
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+    // a damaged / future store and damaged session state never throw and apply nothing
+    for (const bad of [{ v: 9, map: { movies: "psmall" } }, "{nope", [1, 2], { v: 1, map: { movies: "missing" } }]) {
+        ({ page, context, errors } = await open("/movies/", {
+            gmPreset: { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_catPresets: bad },
+            beforeInject: seedSession("{broken"),
+        }));
+        try {
+            const s = await filterState(page);
+            assert.equal(s.filtered.length, 0, JSON.stringify(bad));
+            noErrors(errors);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
+test("(cp4) auto-apply off / mapped preset deleted: the user's own filters at once; this tab's override waits, edits go to rbhl_filters", async () => {
+    const mine = { v: 1, minSeeders: 0 };
+    const { page, context, errors } = await open("/movies/", {
+        gmPreset: { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } },
+        beforeInject: seedSession({ of: { movies: { v: 1, include: "zzz-nothing" } } }),
+    });
+    try {
+        let s = await filterState(page);
+        assert.equal(s.effective.include, "zzz-nothing", "this tab's override beats the preset");
+        assert.equal(s.filtered.length, 8);
+        await page.evaluate(() => window.__rbhlPanel.dispatchCatAuto(false));
+        s = await filterState(page);
+        assert.equal(s.effective.include, "", "auto-apply off: the user's own filters");
+        assert.equal(s.effective.maxSize, "");
+        assert.equal(s.filtered.length, 0);
+        assert.equal((await cpNote(page)).hidden, true);
+        // no active preset here now: an edit is the user's own filters
+        await editFilter(page, "minSize", "1 MB");
+        s = await filterState(page);
+        assert.equal(s.stored.minSize, "1 MB");
+        assert.equal((await cpSession(page)).of.movies.include, "zzz-nothing", "the tab's override is left alone");
+        await page.evaluate(() => window.__rbhlPanel.dispatchCatAuto(true));
+        s = await filterState(page);
+        assert.equal(s.effective.include, "zzz-nothing", "auto-apply on again: the override is back");
+        assert.equal(s.effective.minSize, "");
+        // deleting the mapped preset: back to the user's own filters at once
+        await page.locator('#rbhl-host .prow[data-preset-id="psmall"] button[data-action="preset-delete"]').click();
+        s = await filterState(page);
+        assert.equal(s.effective.include, "");
+        assert.equal(s.effective.minSize, "1 MB");
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="minSize"]').inputValue(), "1 MB");
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="include"]').inputValue(), "");
+        assert.equal((await cpNote(page)).hidden, true);
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+});
+
+test("(cp5) /tv/ and the subcategory listing /movies/hevc+x265/ apply their mapping; /torrents/2/ (not a category) applies nothing", async () => {
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_catPresets: CP_MAP };
+    for (const [path, key, want, label] of [
+        ["/tv/", "include", "1080p", /“HD only” for TV/],
+        ["/movies/hevc+x265/", "maxSize", "5 GB", /“Small files” for Movies/],
+    ]) {
+        const { page, context, errors } = await open(path, { gmPreset: gm });
+        try {
+            const s = await filterState(page);
+            assert.equal(s.total, 8, path);
+            assert.equal(s.effective[key], want, path);
+            assert.equal(s.stored, undefined, path);
+            assert.match((await cpNote(page)).text, label);
+            noErrors(errors);
+        } finally {
+            await context.close();
+        }
+    }
+    const { page, context, errors } = await open("/torrents/2/", { gmPreset: gm });
+    try {
+        const s = await filterState(page);
+        assert.equal(s.stored, undefined);
+        assert.equal(s.effective.maxSize, "");
+        assert.equal(s.effective.include, "");
+        assert.equal((await cpNote(page)).hidden, true);
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+});
+
+test("(cp6) saved preset Apply is a manual edit: this tab's override on a mapped category, the user's own filters elsewhere", async () => {
+    const mine = { v: 1, minSeeders: 0 };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    let { page, context, errors } = await open("/movies/", { gmPreset: gm });
+    try {
+        await page.evaluate(() => window.__rbhlPanel.open());
+        await page.locator('#rbhl-host .prow[data-preset-id="phd"] button[data-action="preset-apply"]').click();
+        const s = await filterState(page);
+        assert.equal(s.effective.include, "1080p");
+        assert.equal(s.effective.maxSize, "");
+        assert.deepEqual(s.stored, mine, "applying a preset on a mapped category keeps the user's own filters");
+        assert.equal((await cpSession(page)).of.movies.include, "1080p");
+        assert.match((await cpNote(page)).text, /use preset again$/);
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+    ({ page, context, errors } = await open("/torrents/2/", { gmPreset: gm }));
+    try {
+        await page.evaluate(() => window.__rbhlPanel.open());
+        await page.locator('#rbhl-host .prow[data-preset-id="phd"] button[data-action="preset-apply"]').click();
+        const s = await filterState(page);
+        assert.equal(s.stored.include, "1080p", "on an unmapped page it is the user's own filters");
+        assert.equal(s.effective.include, "1080p");
+        assert.equal(await cpSession(page), null);
+        noErrors(errors);
+    } finally {
+        await context.close();
+    }
+});
+
+test("(cp7) two tabs editing different categories never change each other's, a third tab's or the global filters", async () => {
+    const mine = { v: 1, minSeeders: 3, exclude: "CAM" };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: CP_MAP };
+    const a = await open("/movies/", { gmPreset: gm });
+    let b;
+    let c;
+    try {
+        b = await open("/tv/", { gmPreset: await gmStore(a.page) });
+        await editFilter(a.page, "maxSize", "9999 GB");
+        await syncGm(b.page, await gmStore(a.page));
+        await editFilter(b.page, "include", "720p");
+        await syncGm(a.page, await gmStore(b.page));
+        const sa = await filterState(a.page);
+        const sb = await filterState(b.page);
+        assert.equal(sa.effective.maxSize, "9999 GB");
+        assert.equal(sa.effective.include, "", "tab B's TV edit is not in tab A");
+        assert.equal(sb.effective.include, "720p");
+        assert.equal(sb.effective.maxSize, "", "tab A's Movies edit is not in tab B");
+        for (const st of [sa.stored, sb.stored]) {
+            assert.equal(st.minSeeders, 3, JSON.stringify(st));
+            assert.equal(st.exclude, "CAM");
+            assert.equal(st.maxSize || "", "");
+            assert.equal(st.include || "", "");
+        }
+        assert.deepEqual(Object.keys((await cpSession(a.page)).of), ["movies"]);
+        assert.deepEqual(Object.keys((await cpSession(b.page)).of), ["tv"]);
+        // a third tab: Movies shows its preset, not tab A's edit
+        c = await open("/movies/", { gmPreset: await gmStore(b.page) });
+        const sc = await filterState(c.page);
+        assert.equal(sc.effective.maxSize, "5 GB");
+        noErrors(a.errors);
+        noErrors(b.errors);
+        noErrors(c.errors);
+    } finally {
+        await a.context.close();
+        if (b) await b.context.close();
+        if (c) await c.context.close();
+    }
+});
+
+// D1: visiting a mapped category must not replace the user's own filters on other pages.
+test("(D1) visiting a mapped category does not replace the user's own filters on other pages", async () => {
+    const mine = { v: 1, minSeeders: 3, exclude: "CAM" };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    let { page, context } = await open("/movies/", { gmPreset: gm });
+    let after1;
+    try {
+        assert.equal((await filterState(page)).effective.maxSize, "5 GB", "precondition: preset auto-applied on /movies/");
+        after1 = await gmStore(page);
+    } finally {
+        await context.close();
+    }
+    // a later tab (fresh sessionStorage), an unmapped, non-category listing
+    ({ page, context } = await open("/torrents/2/", { gmPreset: after1 }));
+    try {
+        const s = (await filterState(page)).effective;
+        assert.equal(s.maxSize || "", "", "movies preset leaked onto /torrents/2/: " + JSON.stringify(s));
+        assert.equal(s.minSeeders, 3, "user's own filters lost: " + JSON.stringify(s));
+        assert.equal(s.exclude, "CAM", "user's own filters lost: " + JSON.stringify(s));
+    } finally {
+        await context.close();
+    }
+});
+
+// D2: a manual override on /movies/ is kept for the tab session, even after visiting another mapped category.
+test("(D2) a manual override on /movies/ survives a visit to /tv/ in the same tab session", async () => {
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_catPresets: CP_MAP };
+    let { page, context } = await open("/movies/", { gmPreset: gm });
+    let g;
+    let ss;
+    try {
+        assert.equal((await filterState(page)).effective.maxSize, "5 GB");
+        await editFilter(page, "maxSize", "9999 GB");
+        assert.equal((await filterState(page)).effective.maxSize, "9999 GB", "precondition: manual edit in effect");
+        g = await gmStore(page);
+        ss = await cpSession(page);
+    } finally {
+        await context.close();
+    }
+    ({ page, context } = await open("/tv/", { gmPreset: g, beforeInject: seedSession(ss) }));
+    try {
+        assert.equal((await filterState(page)).effective.include, "1080p", "precondition: TV preset applied on /tv/");
+        g = await gmStore(page);
+        ss = await cpSession(page);
+    } finally {
+        await context.close();
+    }
+    ({ page, context } = await open("/movies/", { gmPreset: g, beforeInject: seedSession(ss) }));
+    try {
+        const s = (await filterState(page)).effective;
+        assert.equal(s.maxSize, "9999 GB", "manual movies override lost after visiting /tv/: " + JSON.stringify(s));
+        assert.equal(s.include || "", "", "TV preset leaked onto overridden /movies/: " + JSON.stringify(s));
+    } finally {
+        await context.close();
+    }
+});
+
+// D3: a manual override in a mapped-category tab never becomes the user's own filters, whatever other tabs do.
+test("(D3) a manual override in a mapped-category tab does not destroy the user's own filters when another tab is open", async () => {
+    const mine = { v: 1, minSeeders: 3, exclude: "CAM" };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    const a = await open("/movies/", { gmPreset: gm });
+    let b;
+    let c;
+    try {
+        assert.equal((await filterState(a.page)).effective.maxSize, "5 GB", "precondition: preset applied in tab A");
+        b = await open("/torrents/2/", { gmPreset: await gmStore(a.page) });
+        assert.equal((await filterState(b.page)).effective.minSeeders, 3, "precondition: tab B shows the user's filters");
+        await syncGm(a.page, await gmStore(b.page));
+        await editFilter(a.page, "maxSize", "9999 GB");
+        c = await open("/torrents/2/", { gmPreset: await gmStore(a.page) });
+        const f = (await filterState(c.page)).effective;
+        assert.equal(f.maxSize || "", "", "movies override leaked onto /torrents/2/: " + JSON.stringify(f));
+        assert.equal(f.minSeeders, 3, "user's own filters lost: " + JSON.stringify(f));
+        assert.equal(f.exclude, "CAM", "user's own filters lost: " + JSON.stringify(f));
+    } finally {
+        await a.context.close();
+        if (b) await b.context.close();
+        if (c) await c.context.close();
+    }
+});
+
+// D5: an edit on an UNMAPPED category page (only Movies mapped) is the user's own filters, even
+// while another tab shows the Movies preset.
+test("(D5) a filter edit on an unmapped category page updates the user's own filters while a mapped tab is open", async () => {
+    const mine = { v: 1, minSeeders: 3, exclude: "CAM" };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    const a = await open("/movies/", { gmPreset: gm });
+    let b;
+    let c;
+    try {
+        assert.equal((await filterState(a.page)).effective.maxSize, "5 GB", "precondition: preset applied in tab A");
+        b = await open("/tv/", { gmPreset: await gmStore(a.page) });
+        await editFilter(b.page, "maxSize", "8 GB");
+        assert.equal(await cpSession(b.page), null, "no per-category override on an unmapped category");
+        await syncGm(a.page, await gmStore(b.page));
+        c = await open("/torrents/2/", { gmPreset: await gmStore(b.page) });
+        const f = (await filterState(c.page)).effective;
+        assert.equal(f.maxSize, "8 GB", "the edit to the user's own filters was lost: " + JSON.stringify(f));
+        assert.equal(f.minSeeders, 3);
+        assert.equal(f.exclude, "CAM");
+        assert.equal((await filterState(a.page)).effective.maxSize, "5 GB", "tab A still shows the Movies preset");
+    } finally {
+        await a.context.close();
+        if (b) await b.context.close();
+        if (c) await c.context.close();
+    }
+});
+
+// D6 (review round 4): a tab that still shows a category preset must not write that preset into the
+// user's own filters once another tab turned auto-apply off (or unmapped / deleted the preset).
+test("(D6) an edit in a stale preset tab after another tab turns auto-apply off keeps the preset out of rbhl_filters", async () => {
+    const mine = { v: 1, minSeeders: 3, exclude: "CAM" };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    const a = await open("/movies/", { gmPreset: gm });
+    let b;
+    try {
+        assert.equal((await filterState(a.page)).effective.maxSize, "5 GB", "precondition: preset applied in tab A");
+        b = await open("/torrents/2/", { gmPreset: await gmStore(a.page) });
+        await b.page.evaluate(() => window.__rbhlPanel.dispatchCatAuto(false));
+        await syncGm(a.page, await gmStore(b.page));
+        // back in tab A (still rendered with the preset), the user tweaks one filter
+        await editFilter(a.page, "include", "1080p");
+        const stored = (await gmStore(a.page)).rbhl_filters;
+        assert.equal(stored.include, "1080p", "the edit is the user's own filters now");
+        assert.equal(stored.maxSize || "", "", "the Movies preset leaked into rbhl_filters: " + JSON.stringify(stored));
+        assert.equal(stored.minSeeders, 3, "user's own filters lost: " + JSON.stringify(stored));
+        assert.equal(stored.exclude, "CAM", "user's own filters lost: " + JSON.stringify(stored));
+    } finally {
+        await a.context.close();
+        if (b) await b.context.close();
     }
 });
