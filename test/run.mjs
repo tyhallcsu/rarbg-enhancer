@@ -915,3 +915,121 @@ test("(fl5) category checkboxes come from the row icons; unticking hides that ca
         await context.close();
     }
 });
+
+// ---------------------------------------------------------- saved filter presets (#10)
+
+const presetNames = (page) =>
+    page.$$eval('#rbhl-host [data-role="presets"] .prow', (rows) =>
+        rows.map((r) => (r.querySelector(".pname") || { textContent: "" }).textContent)
+    );
+
+test("(pr1) presets in the modal: save, apply (existing + appended rows), rename (escaped), duplicate refused, delete", async () => {
+    const { page, context, errors } = await open("/movies/", { gmPreset: NO_AUTOLOAD, beforeInject: seedersSortLink });
+    try {
+        await setFilters(page, { maxSize: "5 GB" });
+        await page.evaluate(() => window.__rbhlPanel.open());
+        const name = page.locator('#rbhl-host input[data-role="preset-name"]');
+        await name.fill("  Small files  ");
+        await page.click('#rbhl-host button[data-action="preset-save"]');
+        assert.equal(await name.inputValue(), "", "name box cleared after save");
+        assert.deepEqual(await presetNames(page), ["Small files"]);
+        let stored = await page.evaluate(() => window.__GM_STORE__.rbhl_presets);
+        assert.equal(stored.v, 1);
+        assert.equal(stored.presets.length, 1);
+        assert.equal(stored.presets[0].name, "Small files");
+        assert.equal(stored.presets[0].filters.maxSize, "5 GB");
+        assert.equal(typeof stored.presets[0].created, "number");
+        assert.equal(await page.locator('#rbhl-host .prow.on').count(), 1, "matching preset marked");
+        // duplicate (case-insensitive) is refused with an inline error; Enter saves
+        await name.fill("SMALL FILES");
+        await name.press("Enter");
+        assert.match(await page.locator('#rbhl-host [data-role="preset-err"]').textContent(), /already exists/);
+        assert.equal((await page.evaluate(() => window.__GM_STORE__.rbhl_presets)).presets.length, 1);
+        // clear filters, then Apply brings them back immediately
+        await page.click('#rbhl-host button[data-action="filters-reset"]');
+        let s = await filterState(page);
+        assert.equal(s.visible.length, 8);
+        assert.equal(await page.locator('#rbhl-host .prow.on').count(), 0);
+        await page.click('#rbhl-host button[data-action="preset-apply"]');
+        s = await filterState(page);
+        assert.equal(s.visible.length, 2, `visible: ${s.visible.join(" / ")}`);
+        assert.equal(s.stored.maxSize, "5 GB", "applied preset persisted as the filter state");
+        assert.equal(await page.locator('#rbhl-host input[data-fkey="maxSize"]').inputValue(), "5 GB", "inputs synced");
+        assert.equal(await page.locator('#rbhl-host .prow.on').count(), 1);
+        // appended rows follow the applied preset
+        await appendNextPage(page);
+        await page.waitForTimeout(300);
+        s = await filterState(page);
+        assert.equal(s.total, 16);
+        assert.equal(s.filtered.length, 12, `filtered: ${s.filtered.length}`);
+        // rename to markup: rendered as text, never parsed
+        await page.click('#rbhl-host button[data-action="preset-rename"]');
+        const ren = page.locator('#rbhl-host input[data-role="preset-rename"]');
+        await ren.fill('<img src=x onerror=__pwned=1>Big');
+        await page.click('#rbhl-host button[data-action="preset-rename-ok"]');
+        assert.deepEqual(await presetNames(page), ['<img src=x onerror=__pwned=1>Big']);
+        assert.equal(await page.locator('#rbhl-host [data-role="presets"] img').count(), 0);
+        assert.equal(await page.evaluate(() => window.__pwned), undefined);
+        // API used by #25
+        const list = await page.evaluate(() => window.__rbhlPanel.listPresets());
+        assert.equal(list.length, 1);
+        await page.evaluate(() => window.__rbhlPanel.setFilterState(null));
+        assert.equal((await filterState(page)).visible.length, 16);
+        await page.evaluate((id) => window.__rbhlPanel.applyPreset(id), list[0].id);
+        assert.equal((await filterState(page)).visible.length, 4);
+        assert.equal(await page.evaluate(() => window.__rbhlPanel.applyPreset("nope")), null);
+        // delete
+        await page.click('#rbhl-host button[data-action="preset-delete"]');
+        assert.deepEqual(await presetNames(page), []);
+        stored = await page.evaluate(() => window.__GM_STORE__.rbhl_presets);
+        assert.deepEqual(stored, { v: 1, presets: [] });
+        assert.equal((await filterState(page)).visible.length, 4, "deleting a preset leaves the current filters alone");
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
+
+test("(pr2) unknown / damaged preset stores never throw: inline notice, bad presets skipped, Reset presets", async () => {
+    const future = { v: 2, presets: [{ id: "x", name: "From the future", filters: {} }] };
+    let { page, context, errors } = await open("/movies/", { gmPreset: { ...NO_AUTOLOAD, rbhl_presets: future } });
+    try {
+        await page.evaluate(() => window.__rbhlPanel.open());
+        const notice = page.locator('#rbhl-host [data-role="preset-notice"]');
+        assert.equal(await notice.isVisible(), true);
+        assert.match(await notice.textContent(), /unsupported version/);
+        assert.deepEqual(await presetNames(page), []);
+        // saving is refused until reset, so the unreadable store is not overwritten
+        await page.locator('#rbhl-host input[data-role="preset-name"]').fill("Mine");
+        await page.click('#rbhl-host button[data-action="preset-save"]');
+        assert.match(await page.locator('#rbhl-host [data-role="preset-err"]').textContent(), /Reset presets first/);
+        assert.deepEqual(await page.evaluate(() => window.__GM_STORE__.rbhl_presets), future);
+        await page.click('#rbhl-host button[data-action="presets-reset"]');
+        assert.equal(await notice.isVisible(), false);
+        assert.deepEqual(await page.evaluate(() => window.__GM_STORE__.rbhl_presets), { v: 1, presets: [] });
+        await page.click('#rbhl-host button[data-action="preset-save"]');
+        assert.deepEqual(await presetNames(page), ["Mine"]);
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+    const mixed = {
+        v: 1,
+        presets: [null, { id: "good", name: "Big only", filters: { minSize: "5 GB" }, created: 1 }, { id: "bad", name: "" }],
+    };
+    ({ page, context, errors } = await open("/movies/", { gmPreset: { ...NO_AUTOLOAD, rbhl_presets: mixed } }));
+    try {
+        await page.evaluate(() => window.__rbhlPanel.open());
+        const notice = page.locator('#rbhl-host [data-role="preset-notice"]');
+        assert.equal(await notice.isVisible(), true);
+        assert.match(await notice.textContent(), /^2 saved presets were unreadable and skipped/);
+        assert.deepEqual(await presetNames(page), ["Big only"]);
+        await page.click('#rbhl-host button[data-action="preset-apply"]');
+        const s = await filterState(page);
+        assert.equal(s.visible.length, 6, `visible: ${s.visible.join(" / ")}`);
+        assert.equal(s.stored.minSize, "5 GB");
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
