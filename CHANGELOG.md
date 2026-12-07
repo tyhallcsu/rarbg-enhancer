@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.4.2] — 2026-12-06
+
+### Fixed
+
+- Multi-second freezes while scrolling large result lists. Measured live on rargb.to with 6.4.1: 1,150 rows, 38.7 s of long tasks in ~58 s, worst freeze 1.94 s, growing with every page. Cause: the page watcher re-processed the whole document once per added row, plus forced layout per row and a per-row table scan. Now only new rows are processed, once per batch. Harness at 1,440 rows: worst freeze 2,265 ms -> 54 ms; late-page append 2.2 s -> ~0.1 s.
+- Blocking a category (Movies, TV, XXX, ...) never removed rows on rargb.to: the selector expected /static/20/images/categories/; it now matches rargb.to's /static/images/categories/ icons, on appended pages too.
+
+### Verified
+
+- 6.4.1 auto-load verified live on rargb.to (2026-12-06).
+
 ## [6.4.1] — 2026-12-06
 
 ### Fixed
