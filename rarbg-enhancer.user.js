@@ -649,6 +649,12 @@ const SearchEngines = {
                 title: "show a large full-resolution preview next to the cursor while hovering a thumbnail",
                 default: true,
             },
+            rowTooltip: {
+                label: "rowTooltip",
+                type: "checkbox",
+                title: "show a small tooltip with size, seeders/leechers, category, uploader and date when hovering or focusing a result title",
+                default: true,
+            },
             // blocking
             "block Movies": {
                 label: "block Movies",
@@ -1556,6 +1562,7 @@ iframe#GM_config {
             })();
 
             if (isOnIndexPage) initHoverGallery();
+            if (isOnIndexPage) initRowTooltip();
 
             // batch = { rows: newly added tr.lista2 rows, roots: added subtrees } (see observeDocument)
             observeDocument((batch) => {
@@ -2821,6 +2828,147 @@ iframe#GM_config {
         }
         thumbCacheStore(job.id, urls);
         thumbFinish(job.id, urls);
+    }
+
+    // ---- row tooltip content builder (pure; unit-tested in test/r-hover.test.mjs) ---------
+    // @@tip-begin
+    /**
+     * Classify a result row's cells (plain text, in DOM order) into tooltip fields.
+     * Pattern-based, so it survives the extra columns this script inserts.
+     * cells: [{ text, links }] where links = joined link text of the cell (category cell).
+     */
+    function rowTipFields(title, cells) {
+        const f = {
+            title: String(title || "").trim(),
+            category: "",
+            date: "",
+            size: "",
+            seeders: "",
+            leechers: "",
+            uploader: "",
+        };
+        let sizeAt = -1;
+        let dateAt = -1;
+        const list = Array.isArray(cells) ? cells : [];
+        list.forEach((c, i) => {
+            const t = String((c && c.text) || "").replace(/\s+/g, " ").trim();
+            if (!f.date && /^\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?$/.test(t)) {
+                f.date = t;
+                dateAt = i;
+            } else if (!f.size && /^\d+(?:[.,]\d+)?\s*[KMGT]i?B$/i.test(t)) {
+                f.size = t;
+                sizeAt = i;
+            }
+        });
+        // the category cell sits right before the date cell
+        if (dateAt > 0 && list[dateAt - 1] && list[dateAt - 1].links) f.category = String(list[dateAt - 1].links).trim();
+        if (sizeAt >= 0) {
+            const txt = (i) => String((list[i] && list[i].text) || "").replace(/\s+/g, " ").trim();
+            const num = (t) => /^\d+$/.test(t);
+            if (num(txt(sizeAt + 1))) f.seeders = txt(sizeAt + 1);
+            if (f.seeders && num(txt(sizeAt + 2))) f.leechers = txt(sizeAt + 2);
+            if (f.leechers) f.uploader = txt(sizeAt + 3);
+        }
+        return f;
+    }
+
+    /** ordered [label, value] pairs for the tooltip body; empty fields are skipped */
+    function rowTipLines(f) {
+        const out = [];
+        if (f.size) out.push(["Size", f.size]);
+        if (f.seeders || f.leechers) out.push(["S/L", (f.seeders || "0") + " / " + (f.leechers || "0")]);
+        if (f.category) out.push(["Category", f.category]);
+        if (f.uploader) out.push(["Uploader", f.uploader]);
+        if (f.date) out.push(["Date", f.date]);
+        return out;
+    }
+    // @@tip-end
+
+    // ---- row tooltip: details already in the row markup, no network ----------------------
+    const rowTipState = { el: null, timer: 0, anchor: null, inited: false };
+
+    function rowTipAnchorOf(el) {
+        const a = el && el.closest && el.closest('tr.lista2 a[href^="/torrent/"]');
+        return a && a.closest("tr.lista2") ? a : null;
+    }
+
+    function rowTipHide() {
+        clearTimeout(rowTipState.timer);
+        rowTipState.timer = 0;
+        rowTipState.anchor = null;
+        if (rowTipState.el) rowTipState.el.style.display = "none";
+    }
+
+    function rowTipShow(a) {
+        const row = a.closest("tr.lista2");
+        if (!row) return;
+        const cells = Array.from(row.cells).map((c) => ({
+            text: c.textContent,
+            links: c.querySelector("img") ? "" : Array.from(c.querySelectorAll("a")).map((x) => x.textContent).join(""),
+        }));
+        const lines = rowTipLines(rowTipFields(a.getAttribute("title") || a.textContent, cells));
+        if (!lines.length) return;
+        let el = rowTipState.el;
+        if (!el) {
+            el = rowTipState.el = document.createElement("div");
+            el.id = "rbhl-row-tip";
+            el.setAttribute("role", "tooltip");
+            document.body.appendChild(el);
+        }
+        // textContent only: row text is never parsed as HTML
+        el.textContent = "";
+        for (const [k, v] of lines) {
+            const d = document.createElement("div");
+            const b = document.createElement("b");
+            b.textContent = k + ": ";
+            d.appendChild(b);
+            d.appendChild(document.createTextNode(v));
+            el.appendChild(d);
+        }
+        el.style.visibility = "hidden";
+        el.style.display = "block";
+        const r = a.getBoundingClientRect();
+        const pos = hoverPlace(r.left, r.bottom, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight, 6);
+        el.style.left = pos.left + "px";
+        el.style.top = pos.top + "px";
+        el.style.visibility = "";
+        rowTipState.anchor = a;
+    }
+
+    function initRowTooltip() {
+        if (rowTipState.inited || !GM_config.get("rowTooltip")) return;
+        rowTipState.inited = true;
+        addCss(
+            [
+                "#rbhl-row-tip { position: fixed; left: 0; top: 0; z-index: 2147482998; pointer-events: none; display: none;",
+                "  max-width: 360px; padding: 6px 8px; background: #111; color: #eee; font: 12px/1.45 sans-serif;",
+                "  border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.55); animation: rbhl-tip-in .12s ease-out; }",
+                "#rbhl-row-tip b { color: #4fc3f7; font-weight: 600; }",
+                "@keyframes rbhl-tip-in { from { opacity: 0; } to { opacity: 1; } }",
+                "@media (prefers-reduced-motion: reduce) { #rbhl-row-tip { animation: none; } }",
+            ].join("\n"),
+            "rbhl-row-tip-css"
+        );
+        const open = (e) => {
+            const a = rowTipAnchorOf(e.target);
+            if (!a || a === rowTipState.anchor) return;
+            rowTipHide();
+            rowTipState.anchor = a;
+            rowTipState.timer = setTimeout(() => rowTipShow(a), 250);
+        };
+        const close = (e) => {
+            const a = rowTipAnchorOf(e.target);
+            if (a && a === rowTipState.anchor) rowTipHide();
+        };
+        document.addEventListener("mouseover", open, { passive: true });
+        document.addEventListener("focusin", open);
+        document.addEventListener("mouseout", close, { passive: true });
+        document.addEventListener("focusout", close);
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") rowTipHide();
+        });
+        window.addEventListener("scroll", rowTipHide, { passive: true, capture: true });
+        document.addEventListener("click", rowTipHide, true);
     }
 
     // ---- hover gallery: scrub screenshots + high-res preview -----------------------------

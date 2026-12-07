@@ -29,7 +29,8 @@
         "test:export": "node --test test/export.test.mjs",
         "test:antispam": "node --test test/antispam.test.mjs",
         "test:highlight": "node --test test/qhl.test.mjs",
-        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight",
+        "test:row-hover": "node --test test/r-hover.test.mjs",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
     },
