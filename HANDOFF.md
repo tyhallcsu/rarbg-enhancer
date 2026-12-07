@@ -148,3 +148,38 @@ If you're a successor AI session, start with:
 - History: [`CHANGELOG.md`](CHANGELOG.md)
 - Conventions: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - Playwright testing: `~/.claude/skills/playwright-tampermonkey/SKILL.md`
+
+## Round 15 — v6.5.0 (10 features via integration PR #100) — 2026-12-06 22:55 MST
+
+Ten open feature issues built as parallel cli-subagent lanes, merged through one
+integration PR (#100, squash `5a2978a`) after a single review gate. The review caught
+**7 real cross-feature P1 regressions** that only surface when all ten features share one
+file; each was fixed on-branch before merge:
+
+- D1/D2, D3/D4, D7 — earlier rounds (fixed).
+- **D8** — the #19 copy-magnet anchors (`a.torrent-mc` / `a.torrent-mc-all`) carry a
+  `title` tooltip; `updateSearch` and `updateTorrentGroups` collected every `a[title]`
+  in a row, so `-link` hid every row. Fix: exclude the helper anchors from those three
+  selectors. Regression test `test/search-mc.test.mjs`.
+- **D9** — the #19 copy toast used inline `z-index:2147483647`, which the ad-remover's
+  `[style*="2147483647"]` selector deleted on sight. Fix: toast z-index one below the sentinel.
+- **D10** — the #15 dark-mode lane added a `prefers-color-scheme: light` block that
+  repainted the modal light for every light-mode user. Fix: dropped the light block.
+
+Final head `8615c0f`, review PASS (0 defects), `npm run ci` green (all `test:*` wired).
+
+| Feature | Issue | Lane |
+|---|---|---|
+| Export results to CSV/JSON | #24 | r-export |
+| Anti-spam / ad-domain filtering | #22 | r-antispam |
+| Search-term highlight | #21 | r-highlight |
+| Row hover preview | #20 | r-hover |
+| One-click magnet copy | #19 | r-magnet |
+| Seen / already-viewed marking | #18 | r-seen |
+| Keyboard shortcuts | #17 | r-keys |
+| Column sort | #9 | r-sort |
+| Dark mode | #15 | r-dark |
+| Legend / color-tier help | #16 | r-legend |
+
+Dashboard (`docs/dashboard/index.html`) regenerated from `progress.json` (`npm run dashboard`):
+30/32 lanes merged, open roadmap 24 -> 14. Not published to Greasy Fork (owner's step).
