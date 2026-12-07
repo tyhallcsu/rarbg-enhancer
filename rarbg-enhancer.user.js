@@ -3657,6 +3657,10 @@ iframe#GM_config {
             hideBelow: "rbhl_hideBelow",
             autoScrollAssist: "rbhl_autoScrollAssist",
             palette: "rbhl_palette",
+            spamEnabled: "rbhl_spamEnabled",
+            spamHide: "rbhl_spamHide",
+            spamThreshold: "rbhl_spamThreshold",
+            spamKeywords: "rbhl_spamKeywords",
         };
         var DEFAULTS = {
             enabled: true,
@@ -3667,6 +3671,11 @@ iframe#GM_config {
             // Tiering is opt-in (issue #13); out of the box every highlighted row
             // uses the single configured colour (issue #5: #c0edc8).
             palette: "single",
+            // anti-spam scoring (issue #22): badge on by default, hiding opt-in
+            spamEnabled: true,
+            spamHide: false,
+            spamThreshold: 60,
+            spamKeywords: "",
         };
 
         // @@color-begin
@@ -3760,6 +3769,138 @@ iframe#GM_config {
         }
         // @@color-end
 
+        // @@antispam-begin
+        // Local anti-spam / fake-torrent scoring (issue #22). Pure functions, no DOM / GM
+        // access, so test/antispam.test.mjs can eval this block. No external reputation
+        // service or blocklist is consulted: every signal comes from the row itself.
+        //
+        // Heuristics and weights (score = sum, capped at 100). These are GUESSES that
+        // flag rows for a closer look; legitimate uploads can trip them (false positives),
+        // which is why hiding is opt-in and the badge tooltip lists every reason.
+        //   exe       +45  executable / shortcut extension ending a word in a non-software title (.exe .scr .lnk ...)
+        //   bait      +30  "password", "codec required", "keygen", "activator" outside Software/Games
+        //   url       +15  a web address (http://, www., or a bracketed [site.com]) in the title
+        //   tiny      +35  video title claiming 720p+ but under 100 MB (or any movie/TV under 20 MB)
+        //   huge      +10  oversized for the category (movie > 120 GB, TV ep > 60 GB, music > 25 GB)
+        //   deadhuge  +10  0 seeders on a release over 50 GB (fresh uploads often show 0 seeders, so weak)
+        //   ratio     +15  0 seeders but 50+ leechers (or leechers > 200x seeders)
+        //   future    +20  release year 2-5 years ahead (2049-style sci-fi titles stay unflagged)
+        //   multires  +10  several different resolutions claimed in one title
+        //   uploader  +10  machine-generated uploader name (letters + 5+ digits, or 14+ mixed letters/digits)
+        //   keyword   +25  each user-supplied extra keyword found in the title (settings)
+        var RB_SPAM_WEIGHTS = {
+            exe: 45,
+            bait: 30,
+            url: 15,
+            tiny: 35,
+            huge: 10,
+            deadhuge: 10,
+            ratio: 15,
+            future: 20,
+            multires: 10,
+            uploader: 10,
+            keyword: 25,
+        };
+        // A badge is drawn only from this score up, so one weak signal alone stays quiet.
+        var RB_SPAM_BADGE_MIN = 20;
+        var RB_SIZE_UNITS = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824, TB: 1099511627776 };
+        /** "643.3 MB" -> bytes; NaN when unparsable */
+        function parseSizeBytes(text) {
+            var m = /([\d.,]+)\s*([KMGT]?i?B)\b/i.exec(String(text || ""));
+            if (!m) return NaN;
+            var unit = m[2].toUpperCase().replace("IB", "B");
+            var mult = RB_SIZE_UNITS[unit];
+            var n = parseFloat(m[1].replace(/,/g, ""));
+            return mult && !isNaN(n) ? n * mult : NaN;
+        }
+        /** category hint text (link hrefs, labels, "cat_new17") -> movies|tv|music|games|software|xxx|other */
+        function spamCategoryKind(hint) {
+            var s = String(hint || "").toLowerCase();
+            var code = /cat_new(\d+)/.exec(s);
+            if (code) {
+                var c = code[1];
+                if (["48", "17", "44", "45", "47", "50", "51", "52", "42", "46"].indexOf(c) > -1) return "movies";
+                if (["18", "41", "49"].indexOf(c) > -1) return "tv";
+                if (["23", "24", "25", "26"].indexOf(c) > -1) return "music";
+                if (["27", "28", "29", "30", "31", "32", "40", "53"].indexOf(c) > -1) return "games";
+                if (["33", "34", "43"].indexOf(c) > -1) return "software";
+                if (c === "4") return "xxx";
+            }
+            if (/\bxxx\b/.test(s)) return "xxx";
+            if (/\b(tv|series)\b/.test(s)) return "tv";
+            if (/\bmovies?\b/.test(s)) return "movies";
+            if (/\bmusic\b/.test(s)) return "music";
+            if (/\bgames?\b/.test(s)) return "games";
+            if (/\b(software|apps?)\b/.test(s)) return "software";
+            return "other";
+        }
+        /** "a, b ,,c" -> ["a","b","c"] (lowercased) */
+        function parseSpamKeywords(text) {
+            return String(text || "")
+                .split(",")
+                .map(function (k) { return k.trim().toLowerCase(); })
+                .filter(function (k) { return k.length > 1; });
+        }
+        /**
+         * @param {{title:string,size:number,seeders:number,leechers:number,kind:string,uploader:string}} t
+         * @param {{keywords?:string[], year?:number}} [opts]
+         * @return {{score:number, reasons:string[]}}
+         */
+        function spamScore(t, opts) {
+            opts = opts || {};
+            var W = RB_SPAM_WEIGHTS;
+            var title = String(t.title || "");
+            var lt = title.toLowerCase();
+            var kind = t.kind || "other";
+            var size = typeof t.size === "number" ? t.size : NaN;
+            var seeders = typeof t.seeders === "number" ? t.seeders : NaN;
+            var leechers = typeof t.leechers === "number" ? t.leechers : NaN;
+            var video = kind === "movies" || kind === "tv" || kind === "xxx";
+            var appish = kind === "software" || kind === "games";
+            var GB = 1073741824;
+            var MB = 1048576;
+            var score = 0;
+            var reasons = [];
+            function add(w, why) {
+                score += w;
+                reasons.push(why + " (+" + w + ")");
+            }
+            if (!appish && /\.(exe|scr|bat|cmd|msi|lnk|vbs|jar|apk|pif)(\s|$)/.test(lt))
+                add(W.exe, "executable file in a " + kind + " title");
+            if (!appish && /\b(password|passw(or)?d|codec (pack )?(required|needed)|keygen|activator|serial key)\b/.test(lt))
+                add(W.bait, "bait wording (password / codec / keygen)");
+            if (/(https?:\/\/|\bwww\.)|[[(][a-z0-9-]+\.(com|net|org|xyz|top|ru|io|cc|me|site|online)[\])]/.test(lt))
+                add(W.url, "website address in title");
+            if (video && !isNaN(size)) {
+                if ((/\b(720p|1080p|2160p|4k|uhd)\b/.test(lt) && size < 100 * MB) || size < 20 * MB)
+                    add(W.tiny, "too small for a " + kind + " release");
+                else if ((kind === "movies" && size > 120 * GB) || (kind === "tv" && size > 60 * GB && !/\b(s\d{1,2}|season|complete)\b/.test(lt)))
+                    add(W.huge, "unusually large for " + kind);
+            } else if (kind === "music" && size > 25 * GB) add(W.huge, "unusually large for music");
+            if (seeders === 0 && size > 50 * GB) add(W.deadhuge, "0 seeders on a 50 GB+ release");
+            if ((seeders === 0 && leechers >= 50) || (seeders > 0 && leechers > seeders * 200))
+                add(W.ratio, "extreme leecher/seeder ratio");
+            var year = opts.year || new Date().getFullYear();
+            var yrs = lt.match(/\b(19[5-9]\d|2\d{3})\b/g) || [];
+            for (var i = 0; i < yrs.length; i++) {
+                if (parseInt(yrs[i], 10) > year + 1 && parseInt(yrs[i], 10) <= year + 5) {
+                    add(W.future, "release year " + yrs[i] + " is in the future");
+                    break;
+                }
+            }
+            var res = {};
+            (lt.match(/\b(480p|576p|720p|1080p|2160p)\b/g) || []).forEach(function (r) { res[r] = 1; });
+            if (Object.keys(res).length > 1) add(W.multires, "several resolutions claimed");
+            var up = String(t.uploader || "").trim();
+            if (/^[a-z]{1,12}[_-]?\d{5,}$/i.test(up) || /^(?=.*\d)(?=.*[a-z])[a-z0-9]{14,}$/i.test(up))
+                add(W.uploader, "machine-generated uploader name");
+            (opts.keywords || []).forEach(function (k) {
+                if (k && lt.indexOf(k) > -1) add(W.keyword, 'keyword "' + k + '"');
+            });
+            return { score: Math.min(100, score), reasons: reasons };
+        }
+        // @@antispam-end
+
         // ---- settings I/O ----------------------------------------------------
         function gv(key, fallback) {
             try {
@@ -3801,6 +3942,20 @@ iframe#GM_config {
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
             set autoScrollAssist(v) { sv(KEYS.autoScrollAssist, !!v); },
+            get spamEnabled() { return gv(KEYS.spamEnabled, DEFAULTS.spamEnabled); },
+            set spamEnabled(v) { sv(KEYS.spamEnabled, !!v); },
+            get spamHide() { return gv(KEYS.spamHide, DEFAULTS.spamHide); },
+            set spamHide(v) { sv(KEYS.spamHide, !!v); },
+            get spamThreshold() {
+                var n = parseInt(gv(KEYS.spamThreshold, DEFAULTS.spamThreshold), 10);
+                return isNaN(n) ? DEFAULTS.spamThreshold : Math.max(1, Math.min(100, n));
+            },
+            set spamThreshold(v) {
+                var n = parseInt(v, 10);
+                sv(KEYS.spamThreshold, isNaN(n) ? DEFAULTS.spamThreshold : Math.max(1, Math.min(100, n)));
+            },
+            get spamKeywords() { return String(gv(KEYS.spamKeywords, DEFAULTS.spamKeywords) || ""); },
+            set spamKeywords(v) { sv(KEYS.spamKeywords, String(v == null ? "" : v).slice(0, 500)); },
         };
 
         // ---- live CSS (no inline row.style writes) ---------------------------
@@ -3821,7 +3976,11 @@ iframe#GM_config {
                 // Colour is computed per row (getHighlightColor) and set inline on the <tr>.
                 'tr.lista2[data-rb-hl="1"] > td { background-color: inherit !important; color: inherit !important; }\n' +
                 'tr.lista2[data-rb-hl="1"] > td a { color: inherit !important; }\n' +
-                'tr.lista2[data-rb-below="1"] { display: none !important; }';
+                'tr.lista2[data-rb-below="1"] { display: none !important; }\n' +
+                // anti-spam badge (#22): amber = flagged, red = at/above the hide threshold
+                ".rb-spam-badge { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 8px;" +
+                " font: bold 10px/15px sans-serif; color: #000 !important; background: #ffd54f; cursor: help; vertical-align: middle; }\n" +
+                '.rb-spam-badge[data-rb-spam-high="1"] { background: #e53935; color: #fff !important; }';
             // rewriting an unchanged stylesheet still restyles the whole page
             if (el.textContent !== css) el.textContent = css;
         }
@@ -3884,18 +4043,82 @@ iframe#GM_config {
                 hideBelow: settings.hideBelow,
                 color: settings.color,
                 palette: settings.palette,
+                spamEnabled: settings.spamEnabled,
+                spamHide: settings.spamHide,
+                spamThreshold: settings.spamThreshold,
+                spamKeywords: parseSpamKeywords(settings.spamKeywords),
             };
-            o.key = [o.enabled, o.threshold, o.hideBelow, o.color, o.palette].join("|");
+            o.key = [o.enabled, o.threshold, o.hideBelow, o.color, o.palette, o.spamEnabled, o.spamHide, o.spamThreshold, o.spamKeywords.join(",")].join("|");
             return o;
         }
         function rowSeeders(row, col) {
             var c = row.cells[col];
             return c ? parseInt(c.textContent.trim(), 10) : NaN;
         }
+        // ---- anti-spam row reading (#22) ---------------------------------------
+        // Size is the column left of seeders, leechers the one right of it, uploader the last cell
+        // (true for both the stock layout and the enhancer's extra Thumbnails / ML DL columns).
+        var SPAM_BADGE_CLASS = "rb-spam-badge";
+        var SPAM_ATTR = "data-rb-spam";
+        function rowSpamInfo(row, col) {
+            var cells = row.cells;
+            var a = row.querySelector('a[href*="/torrent/"]');
+            var sizeText = cells[col - 1] ? cells[col - 1].textContent : "";
+            if (isNaN(parseSizeBytes(sizeText))) {
+                for (var i = 0; i < cells.length; i++) {
+                    if (/^\s*[\d.,]+\s*[KMGT]?i?B\s*$/i.test(cells[i].textContent)) {
+                        sizeText = cells[i].textContent;
+                        break;
+                    }
+                }
+            }
+            var hint = "";
+            row.querySelectorAll('a[href*="categor"], a[href^="/"]:not([href*="/torrent/"]), img[src*="cat_new"]').forEach(function (el) {
+                hint += " " + (el.getAttribute("href") || el.getAttribute("src") || "") + " " + (el.tagName === "A" ? el.textContent : "");
+            });
+            var catCode = /category=(\d+)/.exec(hint);
+            if (catCode) hint += " cat_new" + catCode[1];
+            var lastCell = cells[cells.length - 1];
+            return {
+                title: a ? a.getAttribute("title") || a.textContent : "",
+                size: parseSizeBytes(sizeText),
+                seeders: rowSeeders(row, col),
+                leechers: cells[col + 1] ? parseInt(cells[col + 1].textContent.trim(), 10) : NaN,
+                kind: spamCategoryKind(hint),
+                uploader: lastCell && lastCell !== cells[col] ? lastCell.textContent : "",
+            };
+        }
+        // returns the spam score (0 when scoring is off); adds the badge to the title cell
+        function tagSpam(row, col, s) {
+            if (!s.spamEnabled) return 0;
+            var r = spamScore(rowSpamInfo(row, col), { keywords: s.spamKeywords });
+            if (r.score < Math.min(RB_SPAM_BADGE_MIN, s.spamThreshold)) return r.score;
+            var a = row.querySelector('a[href*="/torrent/"]');
+            var host = a ? a.parentElement : row.cells[1] || row.cells[0];
+            if (!host) return r.score;
+            var badge = document.createElement("span");
+            badge.className = SPAM_BADGE_CLASS;
+            if (r.score >= s.spamThreshold) badge.setAttribute("data-rb-spam-high", "1");
+            badge.textContent = "\u26a0 " + r.score;
+            badge.title =
+                "Suspicion score " + r.score + "/100 (hide threshold " + s.spamThreshold + ")\n- " + r.reasons.join("\n- ") +
+                "\nLocal heuristics only: legitimate uploads can be flagged too.";
+            host.appendChild(badge);
+            row.setAttribute(OWNED_ATTR, "1");
+            row.setAttribute(SPAM_ATTR, String(r.score));
+            return r.score;
+        }
         // returns 1 if highlighted, -1 if hidden, 0 if untouched
         function tagRow(row, col, s, maxSeeders) {
             var cell = row.cells[col];
             if (!cell) return 0;
+            var spam = tagSpam(row, col, s);
+            if (s.spamHide && spam >= s.spamThreshold) {
+                // same hide mechanism as hideBelow: [data-rb-below] is display:none + counted as hidden
+                row.setAttribute(OWNED_ATTR, "1");
+                row.setAttribute("data-rb-below", "1");
+                return -1;
+            }
             var n = parseInt(cell.textContent.trim(), 10);
             var meets = !isNaN(n) && n >= s.threshold;
             if (meets) {
@@ -3918,7 +4141,11 @@ iframe#GM_config {
             owned.forEach(function (r) {
                 r.removeAttribute("data-rb-hl");
                 r.removeAttribute("data-rb-below");
+                r.removeAttribute(SPAM_ATTR);
                 r.removeAttribute(OWNED_ATTR);
+            });
+            document.querySelectorAll("." + SPAM_BADGE_CLASS).forEach(function (b) {
+                b.remove();
             });
             var painted = document.querySelectorAll("[" + INLINE_BG_ATTR + "]");
             painted.forEach(function (el) {
@@ -4084,7 +4311,8 @@ iframe#GM_config {
             var total = document.querySelectorAll(".lista2t > tbody > tr.lista2").length;
             var hidden = document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"]').length;
             var label =
-                hidden + " of " + total + " rows hidden below " + settings.threshold + " seeders — ";
+                hidden + " of " + total + " rows hidden " +
+                (settings.hideBelow ? "below " + settings.threshold + " seeders" : "as likely spam") + " — ";
             var div = document.querySelector("." + CAP_CLASS);
             if (!div) {
                 // an error/empty-page "Load more" is already offered: don't add a second one
@@ -4120,7 +4348,7 @@ iframe#GM_config {
         }
 
         function ensureScrollable() {
-            if (!settings.autoScrollAssist || !settings.hideBelow || !settings.enabled) {
+            if (!settings.autoScrollAssist || !(settings.hideBelow || settings.spamHide) || !settings.enabled) {
                 removeCapNotice();
                 return;
             }
@@ -4456,6 +4684,9 @@ iframe#GM_config {
                 "  text-align:right; transition:border-color 0.15s ease, box-shadow 0.15s ease; }",
                 "input[type=number]:focus { border-color:#66bb6a;",
                 "  box-shadow:0 0 0 3px rgba(102,187,106,0.18); outline:none; }",
+                "input[type=text] { width:150px; background:#111; color:#fff;",
+                "  border:1px solid #333; border-radius:6px; padding:6px 8px; font:inherit; }",
+                "input[type=text]:focus { border-color:#66bb6a; outline:none; }",
                 "input[type=color] { width:42px; height:30px; background:#111;",
                 "  border:1px solid #333; border-radius:6px; padding:2px; cursor:pointer; }",
                 // Custom toggle switch (replaces native checkbox visually)
@@ -4535,6 +4766,15 @@ iframe#GM_config {
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-autoScrollAssist" data-key="autoScrollAssist"><span class="slider"></span></label></div>',
+                '    <div class="section-title">Spam / fake detection</div>',
+                '    <div class="row"><label for="rbhl-spamEnabled">Suspicion badges<span class="sub">score rows with local heuristics (size vs category, bait words, .exe, ratios); hover a badge for reasons</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-spamEnabled" data-key="spamEnabled"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-spamThreshold">Suspicion threshold<span class="sub">1-100; badges at or above turn red</span></label>',
+                '      <input type="number" id="rbhl-spamThreshold" min="1" max="100" step="5" data-key="spamThreshold"></div>',
+                '    <div class="row"><label for="rbhl-spamHide">Hide rows above threshold<span class="sub">heuristics can flag real uploads: false positives happen</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-spamHide" data-key="spamHide"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-spamKeywords">Extra spam keywords<span class="sub">comma-separated, +25 each</span></label>',
+                '      <input type="text" id="rbhl-spamKeywords" placeholder="e.g. free download" data-key="spamKeywords"></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
                 '    <div class="row"><label for="rbhl-largeThumbnails">Large thumbnails</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-largeThumbnails" data-gmckey="largeThumbnails"><span class="slider"></span></label></div>',
@@ -4575,6 +4815,10 @@ iframe#GM_config {
                 root.querySelector('[data-key="palette"]').value = hl.settings.palette;
                 root.querySelector('[data-key="hideBelow"]').checked = !!hl.settings.hideBelow;
                 root.querySelector('[data-key="autoScrollAssist"]').checked = !!hl.settings.autoScrollAssist;
+                root.querySelector('[data-key="spamEnabled"]').checked = !!hl.settings.spamEnabled;
+                root.querySelector('[data-key="spamThreshold"]').value = hl.settings.spamThreshold;
+                root.querySelector('[data-key="spamHide"]').checked = !!hl.settings.spamHide;
+                root.querySelector('[data-key="spamKeywords"]').value = hl.settings.spamKeywords;
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
                     el.checked = !!gmcGet(el.dataset.gmckey);
                 });
@@ -4667,6 +4911,10 @@ iframe#GM_config {
                         hl.settings.palette = "single";
                         hl.settings.hideBelow = false;
                         hl.settings.autoScrollAssist = true;
+                        hl.settings.spamEnabled = true;
+                        hl.settings.spamHide = false;
+                        hl.settings.spamThreshold = 60;
+                        hl.settings.spamKeywords = "";
                         syncFromSettings();
                         hl.apply();
                         refreshCounter();
