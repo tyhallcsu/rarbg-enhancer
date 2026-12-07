@@ -1631,7 +1631,10 @@ iframe#GM_config {
     // returns an action name or null. Ignores typing targets and modifier combos.
     function rbhlKeyAction(e) {
         if (!e || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return null;
-        const t = e.target;
+        // Events from inside the modal's shadow root are retargeted to the host div,
+        // so resolve the real origin via composedPath() before the typing check.
+        const path = typeof e.composedPath === "function" ? e.composedPath() : null;
+        const t = (path && path.length && path[0]) || e.target;
         if (t && t.nodeType === 1) {
             const tag = (t.tagName || "").toUpperCase();
             if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable) return null;
@@ -5793,6 +5796,8 @@ iframe#GM_config {
                 var colCache = new Map();
                 document.querySelectorAll("tr.lista2").forEach(function (row) {
                     if (row.dataset.rbBelow === "1" || row.style.display === "none") return;
+                    // Rows hidden by stylesheet rules (e.g. the #18 ignore list) are not visible.
+                    if (row.dataset.rbIgn === "1" && window.getComputedStyle(row).display === "none") return;
                     var t = row.querySelector('a[href*="/torrent/"][title], a[title][href*="torrent"]');
                     if (!t) return;
                     var table = row.closest("table");
