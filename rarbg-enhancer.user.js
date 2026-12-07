@@ -637,6 +637,12 @@ const SearchEngines = {
                 title: "play sound when hovering over thumbnail",
                 default: true,
             },
+            ENABLE_IMAGE_PROXY: {
+                label: "Enable Image Proxy",
+                type: "checkbox",
+                title: "Enabling this might help unblocking some images",
+                default: false,
+            },
             hoverScrub: {
                 label: "hoverScrub",
                 type: "checkbox",
@@ -2115,6 +2121,9 @@ iframe#GM_config {
 
             // DONE: make it so that it doesn't just check if "query" starts with '-', rather, check each match and check if each word starts with '-'
         }
+        // rows shown / hidden by the filter change the visible count (#11): one coalesced refresh
+        const panelApi = unsafeWindow.__rbhlPanel;
+        if (panelApi && panelApi.scheduleRefresh) panelApi.scheduleRefresh();
     }
 
     function updateCss() {
@@ -4152,6 +4161,8 @@ iframe#GM_config {
             highlightTerms: "rbhl_highlightTerms",
             showIgnored: "rbhl_showIgnored",
             seen: "rbhl_seen",
+            fabCounter: "rbhl_fabCounter",
+            summaryBar: "rbhl_summaryBar",
         };
         var DEFAULTS = {
             enabled: true,
@@ -4169,6 +4180,9 @@ iframe#GM_config {
             spamThreshold: 60,
             spamKeywords: "",
             showIgnored: false,
+            // live counts outside the modal: tail on the gear button (#45), bar above results (#11)
+            fabCounter: true,
+            summaryBar: true,
         };
 
         // @@seen-begin
@@ -5030,6 +5044,10 @@ iframe#GM_config {
             set spamKeywords(v) { sv(KEYS.spamKeywords, String(v == null ? "" : v).slice(0, 500)); },
             get highlightTerms() { return gv(KEYS.highlightTerms, DEFAULTS.highlightTerms); },
             set highlightTerms(v) { sv(KEYS.highlightTerms, !!v); },
+            get fabCounter() { return !!gv(KEYS.fabCounter, DEFAULTS.fabCounter); },
+            set fabCounter(v) { sv(KEYS.fabCounter, !!v); },
+            get summaryBar() { return !!gv(KEYS.summaryBar, DEFAULTS.summaryBar); },
+            set summaryBar(v) { sv(KEYS.summaryBar, !!v); },
         };
 
         // ---- live CSS (no inline row.style writes) ---------------------------
@@ -5591,6 +5609,9 @@ iframe#GM_config {
         function runPass() {
             if (needFullPass || !last) highlightTorrents();
             else highlightNewRows(pendingRows);
+            // one count refresh per pass (= per appended batch / sort / page swap), coalesced to a frame
+            var panelApi = unsafeWindow.__rbhlPanel;
+            if (panelApi && panelApi.scheduleRefresh) panelApi.scheduleRefresh();
         }
 
         // ---- auto-scroll assist ---------------------------------------------
@@ -6226,6 +6247,88 @@ iframe#GM_config {
         // Avoid double-mount if the script somehow runs twice.
         if (document.getElementById("rbhl-host")) return;
 
+        // @@summary-begin
+        // Pure maths for the page summary bar (#11) and the gear-button count tail (#45).
+        // No DOM / GM access, so test/counts.test.mjs can eval this region on its own.
+        var RB_SUM_UNITS = { B: 0, KB: 1, KIB: 1, MB: 2, MIB: 2, GB: 3, GIB: 3, TB: 4, TIB: 4, PB: 5, PIB: 5 };
+        var RB_SUM_LABELS = ["B", "KB", "MB", "GB", "TB", "PB"];
+        var RB_SUM_NONE = "–";
+        // "1.5 GB" -> bytes; NaN for anything that is not a single size value
+        function rbSumParseSize(text) {
+            var m = /^\s*(\d+(?:[.,]\d+)?)\s*([KMGTP]?I?B)\s*$/i.exec(String(text == null ? "" : text));
+            if (!m) return NaN;
+            var unit = RB_SUM_UNITS[m[2].toUpperCase()];
+            if (unit === undefined) return NaN;
+            return parseFloat(m[1].replace(",", ".")) * Math.pow(1024, unit);
+        }
+        // "1,234" -> 1234; NaN for blanks, negatives, "-", "n/a", "12abc"
+        function rbSumParseSeeders(text) {
+            var t = String(text == null ? "" : text).trim().replace(/,/g, "");
+            return /^\d+$/.test(t) ? parseInt(t, 10) : NaN;
+        }
+        function rbSumValid(n) {
+            return typeof n === "number" && isFinite(n) && n >= 0;
+        }
+        function rbSumMedian(nums) {
+            var v = nums.filter(rbSumValid).sort(function (a, b) {
+                return a - b;
+            });
+            if (!v.length) return null;
+            var mid = v.length >> 1;
+            return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+        }
+        function rbSumFormatCount(n) {
+            return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        }
+        function rbSumFormatBytes(n) {
+            if (!rbSumValid(n)) return RB_SUM_NONE;
+            var i = 0;
+            while (n >= 1024 && i < RB_SUM_LABELS.length - 1) {
+                n /= 1024;
+                i++;
+            }
+            var digits = i === 0 || n >= 100 ? 0 : n >= 10 ? 1 : 2;
+            return parseFloat(n.toFixed(digits)) + " " + RB_SUM_LABELS[i];
+        }
+        // rows: [{ seeders, size, visible, hl }]. Averages / medians cover the VISIBLE rows and
+        // skip malformed values; null when no visible row has a valid value.
+        function rbSummaryStats(rows) {
+            var st = { loaded: 0, visible: 0, highlighted: 0, avgSeeders: null, medianSize: null };
+            var seedSum = 0;
+            var seedN = 0;
+            var sizes = [];
+            for (var i = 0; i < rows.length; i++) {
+                var r = rows[i];
+                st.loaded++;
+                if (r.hl) st.highlighted++;
+                if (!r.visible) continue;
+                st.visible++;
+                if (rbSumValid(r.seeders)) {
+                    seedSum += r.seeders;
+                    seedN++;
+                }
+                if (rbSumValid(r.size)) sizes.push(r.size);
+            }
+            if (seedN) st.avgSeeders = seedSum / seedN;
+            st.medianSize = rbSumMedian(sizes);
+            return st;
+        }
+        function rbSummaryText(st) {
+            return [
+                rbSumFormatCount(st.loaded) + " loaded",
+                rbSumFormatCount(st.visible) + " visible",
+                rbSumFormatCount(st.highlighted) + " highlighted",
+                "avg seeders " + (st.avgSeeders === null ? RB_SUM_NONE : rbSumFormatCount(st.avgSeeders)),
+                "median size " + (st.medianSize === null ? RB_SUM_NONE : rbSumFormatBytes(st.medianSize)),
+            ].join(" · ");
+        }
+        // "M / N" for the gear-button tail; "" (tail hidden) when there are no rows
+        function rbFabCountText(highlighted, total) {
+            if (!(total > 0)) return "";
+            return rbSumFormatCount(highlighted || 0) + " / " + rbSumFormatCount(total);
+        }
+        // @@summary-end
+
         function bootstrap() {
             if (document.getElementById("rbhl-host")) return;
 
@@ -6273,6 +6376,13 @@ iframe#GM_config {
                 ".fab:active { transform:scale(0.96); }",
                 ".fab:focus-visible { outline:2px solid #66bb6a; outline-offset:3px; }",
                 ".fab.is-open { background:linear-gradient(135deg,#1b5e20,#2e7d32); }",
+                // Count tail left of the FAB (#45). pointer-events:none keeps the FAB the only click target.
+                ".fab-tail { pointer-events:none; position:absolute; right:60px; bottom:15px;",
+                "  white-space:nowrap; font:600 11px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;",
+                "  color:#cfd8cf; background:rgba(22,22,22,0.86); border:1px solid #2a2a2a;",
+                "  padding:5px 8px; border-radius:11px; box-shadow:0 3px 10px rgba(0,0,0,0.3); }",
+                ".fab-tail[hidden] { display:none; }",
+                ".fab-tail .num { color:#66bb6a; }",
                 // Overlay scrim
                 ".overlay { pointer-events:auto; position:fixed; inset:0;",
                 "  background:rgba(0,0,0,0.55); backdrop-filter:blur(2px);",
@@ -6431,6 +6541,7 @@ iframe#GM_config {
             var scaffold = document.createElement("div");
             scaffold.innerHTML = [
                 '<button class="fab" type="button" data-action="toggle" title="RARBG Enhancer settings (Ctrl+/)" aria-label="Open RARBG Enhancer settings">⚙</button>',
+                '<span class="fab-tail" data-role="fab-count" aria-hidden="true" hidden></span>',
                 '<div class="overlay" data-action="close"></div>',
                 '<div class="panel" role="dialog" aria-modal="true" aria-labelledby="rbhl-title">',
                 '  <div class="header">',
@@ -6443,6 +6554,10 @@ iframe#GM_config {
                 '      <span class="pill"><span class="num" data-role="count-hl">0</span> highlighted</span>',
                 '      <span class="pill warn"><span class="num" data-role="count-hidden">0</span> hidden</span>',
                 '    </div>',
+                '    <div class="row"><label for="rbhl-fabCounter">Show count on the gear button<span class="sub">highlighted / total rows beside the gear</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-fabCounter" data-key="fabCounter"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-summaryBar">Summary bar above results<span class="sub">loaded, visible, highlighted, avg seeders, median size</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-summaryBar" data-key="summaryBar"><span class="slider"></span></label></div>',
                 '    <div class="section-title">Seeder highlighting</div>',
                 '    <div class="row"><label for="rbhl-enabled">Enable highlighting</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-enabled" data-key="enabled"><span class="slider"></span></label></div>',
@@ -6527,6 +6642,8 @@ iframe#GM_config {
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideRecommendedTorrents" data-gmckey="hideRecommendedTorrents"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-thumbnailHoverSound">Thumbnail hover sound</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-thumbnailHoverSound" data-gmckey="thumbnailHoverSound"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-ENABLE_IMAGE_PROXY">Enable Image Proxy<span class="sub">Enabling this might help unblocking some images (routes description thumbnails through DuckDuckGo)</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-ENABLE_IMAGE_PROXY" data-gmckey="ENABLE_IMAGE_PROXY"><span class="slider"></span></label></div>',
                 '  </div>',
                 '  <div class="footer">',
                 '    <div class="btnrow">',
@@ -6642,6 +6759,8 @@ iframe#GM_config {
                 root.querySelector('[data-key="spamHide"]').checked = !!hl.settings.spamHide;
                 root.querySelector('[data-key="spamKeywords"]').value = hl.settings.spamKeywords;
                 root.querySelector('[data-key="highlightTerms"]').checked = !!hl.settings.highlightTerms;
+                root.querySelector('[data-key="fabCounter"]').checked = !!hl.settings.fabCounter;
+                root.querySelector('[data-key="summaryBar"]').checked = !!hl.settings.summaryBar;
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
                     el.checked = !!gmcGet(el.dataset.gmckey);
                 });
@@ -6964,16 +7083,120 @@ iframe#GM_config {
                 elLegendBtn.setAttribute("aria-expanded", open ? "true" : "false");
                 elLegendBtn.setAttribute("aria-label", open ? "Hide color legend" : "Show color legend");
             }
+            // ---- counts outside the modal: FAB tail (#45) + summary bar (#11) ----
+            var elFabCount = root.querySelector('[data-role="fab-count"]');
+            var FAB_TITLE = fab.getAttribute("title");
+            // per-row parsed seeders / size, so a refresh after an append only parses the new rows.
+            // Keyed by the row's cell count: injected columns (Thumbnails, ML DL) shift the indexes.
+            var sumCache = new WeakMap();
+            function rowSummaryValues(row, cols) {
+                var tds = row.cells;
+                var c = sumCache.get(row);
+                if (c && c.n === tds.length) return c;
+                var si = cols.seeders;
+                var zi = cols.size;
+                c = {
+                    n: tds.length,
+                    s: si >= 0 && tds[si] ? rbSumParseSeeders(tds[si].textContent) : NaN,
+                    b: zi >= 0 && tds[zi] ? rbSumParseSize(tds[zi].textContent) : NaN,
+                };
+                sumCache.set(row, c);
+                return c;
+            }
+            // one walk over the loaded rows; visibility from our own attributes (no layout reads):
+            // hide-below/spam (data-rb-below), filter panel #8 (data-rb-filtered), ignored, inline display
+            function collectSummaryRows() {
+                var showIgn = !!hl.settings.showIgnored;
+                var colCache = new Map();
+                var out = [];
+                var rows = document.querySelectorAll(".lista2t > tbody > tr.lista2");
+                for (var i = 0; i < rows.length; i++) {
+                    var row = rows[i];
+                    var table = row.parentNode.parentNode;
+                    var cols = colCache.get(table);
+                    if (!cols) colCache.set(table, (cols = exportColumnMap(row)));
+                    var v = rowSummaryValues(row, cols);
+                    var ds = row.dataset;
+                    out.push({
+                        seeders: v.s,
+                        size: v.b,
+                        hl: ds.rbHl === "1",
+                        visible: ds.rbBelow !== "1" && ds.rbFiltered !== "1" && row.style.display !== "none" && !(ds.rbIgn === "1" && !showIgn),
+                    });
+                }
+                return out;
+            }
+            var SUMMARY_ID = "rbhl-summary";
+            function ensureSummaryStyle() {
+                if (document.getElementById(SUMMARY_ID + "-style")) return;
+                var st = document.createElement("style");
+                st.id = SUMMARY_ID + "-style";
+                st.textContent =
+                    "#" + SUMMARY_ID + " { box-sizing:border-box; margin:4px 0; padding:3px 8px; font:11px/1.5 Tahoma,Verdana,Arial,sans-serif;" +
+                    " color:#444; background:rgba(0,0,0,0.035); border:1px solid rgba(0,0,0,0.09); border-radius:4px; text-align:left; }";
+                (document.head || document.documentElement).appendChild(st);
+            }
+            var elSummary = null;
+            function renderSummary(stats) {
+                var table = document.querySelector("table.lista2t");
+                if (!hl.settings.summaryBar || !table || !stats.loaded || !table.parentNode) {
+                    if (elSummary) elSummary.style.display = "none";
+                    return;
+                }
+                if (!elSummary) {
+                    ensureSummaryStyle();
+                    elSummary = document.createElement("div");
+                    elSummary.id = SUMMARY_ID;
+                }
+                // sits directly above the table, outside it: no effect on table layout or columns
+                if (elSummary.nextElementSibling !== table) table.parentNode.insertBefore(elSummary, table);
+                var text = rbSummaryText(stats);
+                if (elSummary.textContent !== text) elSummary.textContent = text;
+                elSummary.setAttribute("data-loaded", stats.loaded);
+                elSummary.setAttribute("data-visible", stats.visible);
+                elSummary.setAttribute("data-hl", stats.highlighted);
+                elSummary.style.display = "";
+            }
+            function renderFabCount(highlighted, total) {
+                var text = hl.settings.fabCounter ? rbFabCountText(highlighted, total) : "";
+                if (!text) {
+                    elFabCount.hidden = true;
+                    fab.setAttribute("title", FAB_TITLE);
+                    return;
+                }
+                var parts = text.split(" / ");
+                elFabCount.textContent = "";
+                var num = document.createElement("span");
+                num.className = "num";
+                num.textContent = parts[0];
+                elFabCount.appendChild(num);
+                elFabCount.appendChild(document.createTextNode(" / " + parts[1]));
+                elFabCount.hidden = false;
+                // the tail is aria-hidden: carry the numbers on the button's own title
+                fab.setAttribute("title", FAB_TITLE + " — " + parts[0] + " highlighted of " + parts[1] + " rows");
+            }
             function refreshCounter() {
+                refreshFrame = 0;
                 refreshLegend();
                 try {
-                    elTotal.textContent = document.querySelectorAll("tr.lista2").length;
-                    elHl.textContent = document.querySelectorAll('tr.lista2[data-rb-hl="1"]').length;
-                    elHidden.textContent = document.querySelectorAll('tr.lista2[data-rb-below="1"], tr.lista2[data-rb-filtered="1"]').length;
+                    var stats = rbSummaryStats(collectSummaryRows());
+                    elTotal.textContent = stats.loaded;
+                    elHl.textContent = stats.highlighted;
+                    elHidden.textContent = document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"], .lista2t > tbody > tr.lista2[data-rb-filtered="1"]').length;
+                    renderFabCount(stats.highlighted, stats.loaded);
+                    renderSummary(stats);
                     var ic = root.querySelector('[data-role="ign-count"]');
                     if (ic && hl.seen) ic.textContent = hl.seen.count() + " ignored";
                     renderFilterStatus();
                 } catch (e) {}
+            }
+            // highlighter passes (appends, sort, page swaps) call this: at most one refresh per frame
+            var refreshFrame = 0;
+            function scheduleRefresh() {
+                if (refreshFrame) return;
+                refreshFrame = typeof window.requestAnimationFrame === "function"
+                    ? window.requestAnimationFrame(refreshCounter)
+                    : setTimeout(refreshCounter, 50);
             }
             // Pipe into the existing __rbhl handle so the highlighter pass
             // keeps the counter fresh for free.
@@ -7036,6 +7259,7 @@ iframe#GM_config {
                 close: closePanel,
                 toggle: togglePanel,
                 refreshCounter: refreshCounter,
+                scheduleRefresh: scheduleRefresh,
                 exportVisible: exportVisible,
                 // filter state (#8): a plain { v: 1, ... } object; presets (#10) snapshot / restore it
                 getFilterState: getFilterState,
@@ -7083,6 +7307,8 @@ iframe#GM_config {
                         hl.settings.spamThreshold = 60;
                         hl.settings.spamKeywords = "";
                         hl.settings.highlightTerms = true;
+                        hl.settings.fabCounter = true;
+                        hl.settings.summaryBar = true;
                         syncFromSettings();
                         hl.apply();
                         if (searchBox) updateSearch();
@@ -7205,6 +7431,7 @@ iframe#GM_config {
 
 // == below are general helper functions, not specific to this script ==
 
+// @@proxy-begin
 // DuckDuckGo proxy
 class DDG {
     static get color() {
@@ -7229,6 +7456,12 @@ class DDG {
         return new URL(location.href).searchParams.get("u");
     }
 }
+
+/** pure: the src a description thumbnail should have; unchanged unless the opt-in is on */
+function descriptionThumbSrc(src, enabled) {
+    return enabled ? DDG.proxy(src) : src;
+}
+// @@proxy-end
 
 function getGoogleImages(query) {
     if (typeof getGoogleImages.cache === "undefined") getGoogleImages.cache = {};
@@ -7368,10 +7601,38 @@ function getImagesFromUrl(url) {
     }
 }
 
+const DESCRIPTION_IMG_SELECTOR = "#description > a > img, a.description-tb > img, td.lista img.descrimg";
+
 function proxifyDescriptionThumbnails() {
-    document.querySelectorAll("#description > a > img, a.description-tb > img").forEach((img) => {
-        img.src = DDG.proxy(img.src);
+    // opt-in since v6.5.1: off by default (ENABLE_IMAGE_PROXY, reload required)
+    if (!GM_config.get("ENABLE_IMAGE_PROXY", false)) return;
+    document.querySelectorAll(DESCRIPTION_IMG_SELECTOR).forEach((img) => {
+        const cur = img.getAttribute("src");
+        if (!cur || /^data:/i.test(cur) || DDG.test(cur)) return; // never double-proxy
+        img.src = descriptionThumbSrc(img.src, true);
     });
+}
+
+/** torrent detail pages only: proxify once at load, and again only if the page adds images later */
+function installDescriptionProxy() {
+    try {
+        if (!/\/torrent\//.test(location.pathname)) return;
+        if (!GM_config.get("ENABLE_IMAGE_PROXY", false)) return;
+        proxifyDescriptionThumbnails();
+        const mo = new MutationObserver((muts) => {
+            for (const m of muts) {
+                for (const n of m.addedNodes) {
+                    if (n.nodeType === 1 && (n.matches?.("img") || n.querySelector?.("img"))) {
+                        proxifyDescriptionThumbnails();
+                        return;
+                    }
+                }
+            }
+        });
+        mo.observe(document.body, { childList: true, subtree: true });
+    } catch (e) {
+        console.error("image proxy:", e);
+    }
 }
 
 function replaceAllImageHosts(imgs = null) {
@@ -7791,3 +8052,5 @@ function isInViewport(element) {
 
     return rect.top >= 0 && rect.left >= 0 && rect.bottom <= windowHeight && rect.right <= windowWidth;
 }
+
+installDescriptionProxy();
