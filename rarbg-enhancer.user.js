@@ -4759,6 +4759,218 @@ iframe#GM_config {
         }
         // @@presets-end
 
+        // @@catpresets-begin
+        // Per-category default presets (#25): pure logic only (no DOM / GM / storage access), so
+        // test/catpresets.test.mjs can eval it on its own. Mappings live under ONE GM key,
+        // rbhl_catPresets = { v: 1, auto: true, map: { <category>: <preset id> } }. A category
+        // has at most one preset; a preset may serve several categories. Mapping by preset id
+        // means a rename keeps the mapping; deleting a preset prunes it. Nothing here throws.
+        var RB_CATPRESET_VERSION = 1;
+        var RB_CATPRESET_CATS = [
+            { id: "movies", label: "Movies" },
+            { id: "tv", label: "TV" },
+            { id: "games", label: "Games" },
+            { id: "music", label: "Music" },
+            { id: "software", label: "Software" },
+            { id: "anime", label: "Anime" },
+            { id: "xxx", label: "XXX" },
+            { id: "other", label: "Other" },
+        ];
+        // rargb.to listing paths (/movies/, /movies/2/, /apps/ ...) and names used in ?category=
+        var RB_CATPRESET_ALIASES = {
+            movies: "movies", movie: "movies",
+            tv: "tv", "tv shows": "tv", tvshows: "tv",
+            games: "games", game: "games",
+            music: "music",
+            software: "software", apps: "software", app: "software",
+            anime: "anime",
+            xxx: "xxx",
+            other: "other", documentaries: "other", doc: "other",
+        };
+        // legacy numeric category ids (torrents.php?category=2;18;41;49); "2" is the non-XXX umbrella
+        var RB_CATPRESET_CODES = {
+            movies: [14, 17, 42, 44, 45, 46, 47, 48, 50, 51, 52, 54],
+            tv: [18, 41, 49],
+            games: [27, 28, 29, 30, 31, 32, 40, 53],
+            music: [23, 24, 25, 26],
+            software: [33, 34, 43],
+            xxx: [4],
+        };
+        var RB_CATPRESET_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+        function catPresetCat(name) {
+            var k = String(name == null ? "" : name).trim().toLowerCase();
+            return Object.prototype.hasOwnProperty.call(RB_CATPRESET_ALIASES, k) ? RB_CATPRESET_ALIASES[k] : "";
+        }
+        function catPresetLabel(cat) {
+            for (var i = 0; i < RB_CATPRESET_CATS.length; i++) if (RB_CATPRESET_CATS[i].id === cat) return RB_CATPRESET_CATS[i].label;
+            return "";
+        }
+        function catPresetCodeCat(code) {
+            var n = parseInt(code, 10);
+            for (var k in RB_CATPRESET_CODES) {
+                if (Object.prototype.hasOwnProperty.call(RB_CATPRESET_CODES, k) && RB_CATPRESET_CODES[k].indexOf(n) > -1) return k;
+            }
+            return "";
+        }
+        // location.pathname / location.search of a LISTING page -> category id, else "".
+        // /movies/, /movies/3/, /apps/?search=x -> by path; /torrents.php and /search/ -> by the
+        // category / category[] params, only when every given category resolves to the same one.
+        function catPageCategory(pathname, search) {
+            var parts = String(pathname == null ? "" : pathname).split("/").filter(Boolean);
+            var seg = (parts[0] || "").toLowerCase();
+            var byPath = /^[a-z]+$/.test(seg) ? catPresetCat(seg) : "";
+            if (byPath) {
+                var rest = parts.slice(1);
+                return rest.length === 0 || (rest.length === 1 && /^\d{1,5}$/.test(rest[0])) ? byPath : "";
+            }
+            if (seg !== "torrents.php" && seg !== "search" && seg !== "search.php") return "";
+            var q = String(search == null ? "" : search).replace(/^\?/, "");
+            var found = "";
+            var mixed = false;
+            q.split("&").forEach(function (pair) {
+                var eq = pair.indexOf("=");
+                if (eq < 0) return;
+                var key, val;
+                try {
+                    key = decodeURIComponent(pair.slice(0, eq).replace(/\+/g, " "));
+                    val = decodeURIComponent(pair.slice(eq + 1).replace(/\+/g, " "));
+                } catch {
+                    return;
+                }
+                if (key !== "category" && key !== "category[]") return;
+                val.split(/[;,]/).forEach(function (tok) {
+                    tok = tok.trim();
+                    if (!tok || tok === "2") return;
+                    var c = /^\d+$/.test(tok) ? catPresetCodeCat(tok) : catPresetCat(tok);
+                    if (!c || (found && c !== found)) mixed = true;
+                    else found = c;
+                });
+            });
+            return mixed ? "" : found;
+        }
+        function catPresetsEmpty() {
+            return { v: RB_CATPRESET_VERSION, auto: true, map: {} };
+        }
+        function catPresetsCleanMap(raw) {
+            var map = {};
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) return map;
+            Object.keys(raw).forEach(function (k) {
+                var cat = catPresetCat(k);
+                var id = raw[k];
+                if (cat && typeof id === "string" && RB_CATPRESET_ID_RE.test(id) && !map[cat]) map[cat] = id;
+            });
+            return map;
+        }
+        // Any stored value -> { store, migrated, error }. v1 is read as is; a pre-versioned value
+        // ({ map } or a bare { category: id } object) is migrated; anything else (bad JSON, a future
+        // version, not an object) yields an empty store plus `error`. Never throws.
+        function catPresetsLoad(raw) {
+            var res = { store: catPresetsEmpty(), migrated: false, error: "" };
+            if (raw === null || raw === undefined || raw === "") return res;
+            if (typeof raw === "string") {
+                try {
+                    raw = JSON.parse(raw);
+                } catch {
+                    res.error = "Category presets are not valid JSON";
+                    return res;
+                }
+            }
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+                res.error = "Category presets have an unknown format";
+                return res;
+            }
+            if (raw.v === RB_CATPRESET_VERSION) {
+                res.store.map = catPresetsCleanMap(raw.map);
+            } else if (raw.v === undefined || raw.v === 0) {
+                res.migrated = true;
+                res.store.map = catPresetsCleanMap(raw.map && typeof raw.map === "object" ? raw.map : raw);
+            } else {
+                res.error = "Category presets use an unsupported version (" + String(raw.v).slice(0, 20) + ")";
+                return res;
+            }
+            if (typeof raw.auto === "boolean") res.store.auto = raw.auto;
+            return res;
+        }
+        function catPresetsCopy(store) {
+            var s = store && typeof store === "object" ? store : catPresetsEmpty();
+            return { v: RB_CATPRESET_VERSION, auto: s.auto !== false, map: catPresetsCleanMap(s.map) };
+        }
+        // map `cat` to `presetId` ("" / null removes the mapping); unknown category -> unchanged copy
+        function catPresetsSet(store, cat, presetId) {
+            var next = catPresetsCopy(store);
+            var c = catPresetCat(cat);
+            if (!c) return next;
+            if (typeof presetId === "string" && RB_CATPRESET_ID_RE.test(presetId)) next.map[c] = presetId;
+            else delete next.map[c];
+            return next;
+        }
+        function catPresetsSetAuto(store, on) {
+            var next = catPresetsCopy(store);
+            next.auto = !!on;
+            return next;
+        }
+        // categories mapped to `presetId`, in RB_CATPRESET_CATS order
+        function catPresetsFor(store, presetId) {
+            var map = catPresetsCopy(store).map;
+            return RB_CATPRESET_CATS.map(function (c) { return c.id; }).filter(function (c) { return map[c] === presetId; });
+        }
+        // drop mappings whose preset id is not in `presetIds` (a preset was deleted / presets reset)
+        function catPresetsPrune(store, presetIds) {
+            var keep = {};
+            (Array.isArray(presetIds) ? presetIds : []).forEach(function (id) { keep[id] = 1; });
+            var next = catPresetsCopy(store);
+            Object.keys(next.map).forEach(function (c) {
+                if (!keep[next.map[c]]) delete next.map[c];
+            });
+            return next;
+        }
+        function catPresetsHasAny(store) {
+            return Object.keys(catPresetsCopy(store).map).length > 0;
+        }
+        // auto-apply is ON by default, but only does anything once a mapping exists
+        function catPresetsAutoOn(store) {
+            return catPresetsCopy(store).auto && catPresetsHasAny(store);
+        }
+        // the preset ({ id, name, filters }) to auto-apply on a `cat` page, else null.
+        // `presetStore` is a presetsLoad() store: { presets: [...] }.
+        function catPresetResolve(store, cat, presetStore) {
+            if (!cat || !catPresetsAutoOn(store)) return null;
+            var id = catPresetsCopy(store).map[cat];
+            var list = presetStore && Array.isArray(presetStore.presets) ? presetStore.presets : [];
+            for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+            return null;
+        }
+        // per-tab session state (sessionStorage text) -> { ov: { cat: 1 }, prev: { cat: filters } }.
+        // ov = the user changed filters by hand on this category in this tab: never auto-apply over it.
+        // prev = the filters in effect before the auto-apply, for "undo". Never throws.
+        function catPresetSession(raw) {
+            var out = { ov: {}, prev: {} };
+            var o = raw;
+            if (typeof o === "string") {
+                try {
+                    o = JSON.parse(o);
+                } catch {
+                    return out;
+                }
+            }
+            if (!o || typeof o !== "object" || Array.isArray(o)) return out;
+            if (o.ov && typeof o.ov === "object") {
+                Object.keys(o.ov).forEach(function (k) {
+                    var c = catPresetCat(k);
+                    if (c && o.ov[k]) out.ov[c] = 1;
+                });
+            }
+            if (o.prev && typeof o.prev === "object") {
+                Object.keys(o.prev).forEach(function (k) {
+                    var c = catPresetCat(k);
+                    var p = o.prev[k];
+                    if (c && p && typeof p === "object" && !Array.isArray(p)) out.prev[c] = p;
+                });
+            }
+            return out;
+        }
+        // @@catpresets-end
+
         // ---- settings I/O ----------------------------------------------------
         function gv(key, fallback) {
             try {
@@ -5051,6 +5263,86 @@ iframe#GM_config {
             if (!p) return null;
             filterSetState(p.filters);
             return p;
+        }
+
+        // ---- per-category default presets (issue #25) -------------------------
+        // Mappings under rbhl_catPresets (pure logic in @@catpresets). On page load of a category
+        // listing the mapped preset becomes the filter state BEFORE the first pass, so rows never
+        // flash. A manual filter change marks the category as overridden for this tab
+        // (sessionStorage), so reloads / later passes / infinite-scroll appends never re-apply
+        // over it. Appends never trigger an auto-apply at all: it only runs once, at bootstrap.
+        var CATPRESET_KEY = "rbhl_catPresets";
+        var CATPRESET_SS = "rbhl_catPresetSession";
+        var catPresetApplied = null; // { cat, label, id, name, canUndo } for the panel's note
+        function catPresetsRead() {
+            return catPresetsLoad(gv(CATPRESET_KEY, null));
+        }
+        function catPresetsWrite(store) {
+            sv(CATPRESET_KEY, catPresetsCopy(store));
+        }
+        function catPresetPageCat() {
+            try {
+                return catPageCategory(location.pathname, location.search);
+            } catch (e) {
+                return "";
+            }
+        }
+        function catSessionRead() {
+            try {
+                return catPresetSession(window.sessionStorage.getItem(CATPRESET_SS));
+            } catch (e) {
+                return catPresetSession(null);
+            }
+        }
+        function catSessionWrite(s) {
+            try {
+                window.sessionStorage.setItem(CATPRESET_SS, JSON.stringify(s));
+            } catch (e) {}
+        }
+        // bootstrap only: apply the current category's preset unless overridden in this tab
+        function catPresetAutoApply() {
+            catPresetApplied = null;
+            try {
+                var cat = catPresetPageCat();
+                if (!cat) return null;
+                var ss = catSessionRead();
+                if (ss.ov[cat]) return null;
+                var p = catPresetResolve(catPresetsRead().store, cat, presetsRead().store);
+                if (!p) return null;
+                var cur = filterNormalize(gv(FILTER_KEY, null));
+                var next = filterNormalize(p.filters);
+                if (JSON.stringify(cur) !== JSON.stringify(next)) {
+                    // remember what undo restores (first auto-apply of this tab session wins)
+                    if (!ss.prev[cat]) {
+                        ss.prev[cat] = cur;
+                        catSessionWrite(ss);
+                    }
+                    sv(FILTER_KEY, next);
+                    filterCompiled = null;
+                }
+                catPresetApplied = { cat: cat, label: catPresetLabel(cat), id: p.id, name: p.name, canUndo: !!ss.prev[cat] };
+                return catPresetApplied;
+            } catch (e) {
+                return null;
+            }
+        }
+        // a manual filter change on this page: stop auto-applying here for the rest of the tab session
+        function catPresetOverride() {
+            var cat = catPresetPageCat();
+            catPresetApplied = null;
+            if (!cat) return;
+            var ss = catSessionRead();
+            ss.ov[cat] = 1;
+            delete ss.prev[cat];
+            catSessionWrite(ss);
+        }
+        function catPresetUndo() {
+            var cat = catPresetPageCat();
+            if (!cat || !catPresetApplied) return false;
+            var prev = catSessionRead().prev[cat];
+            catPresetOverride();
+            if (prev) filterSetState(prev);
+            return !!prev;
         }
 
         // ---- main pass -------------------------------------------------------
@@ -5577,6 +5869,7 @@ iframe#GM_config {
 
         function bootstrap() {
             ensureStyle();
+            catPresetAutoApply(); // #25: before the first pass, so mapped filters apply without a flash
             attachObserver();
             highlightTorrents();
             if (!document.querySelector(".lista2t > tbody > tr.lista2")) bootRetry(0);
@@ -5634,10 +5927,41 @@ iframe#GM_config {
                     return presetsWrite(function (s) { return presetAdd(s, name, filterGet().state, Date.now()); });
                 },
                 rename: function (id, name) { return presetsWrite(function (s) { return presetRename(s, id, name); }); },
-                remove: function (id) { return presetsWrite(function (s) { return presetDelete(s, id); }); },
+                remove: function (id) {
+                    var r = presetsWrite(function (s) { return presetDelete(s, id); });
+                    // #25: a deleted preset takes its category mappings with it
+                    if (!r.error && catPresetsHasAny(catPresetsRead().store)) catPresetsWrite(catPresetsPrune(catPresetsRead().store, r.store.presets.map(function (p) { return p.id; })));
+                    return r;
+                },
                 apply: presetApply,
                 matching: function () { return presetMatching(presetsRead().store, filterGet().state); },
-                reset: function () { sv(PRESET_KEY, presetsEmpty()); },
+                reset: function () {
+                    sv(PRESET_KEY, presetsEmpty());
+                    if (catPresetsHasAny(catPresetsRead().store)) catPresetsWrite(catPresetsPrune(catPresetsRead().store, []));
+                },
+            },
+            // per-category default presets (#25)
+            catPresets: {
+                categories: function () { return RB_CATPRESET_CATS.map(function (c) { return { id: c.id, label: c.label }; }); },
+                pageCategory: catPresetPageCat,
+                // { auto, autoOn, map: { cat: presetId } } with mappings to missing presets dropped
+                get: function () {
+                    var st = catPresetsPrune(catPresetsRead().store, presetsRead().store.presets.map(function (p) { return p.id; }));
+                    return { auto: st.auto, autoOn: catPresetsAutoOn(st), map: st.map };
+                },
+                set: function (cat, presetId) {
+                    if (presetId && !presetFind(presetsRead().store, presetId)) return { error: "Preset not found" };
+                    catPresetsWrite(catPresetsSet(catPresetsRead().store, cat, presetId || ""));
+                    return { error: "" };
+                },
+                setAuto: function (on) { catPresetsWrite(catPresetsSetAuto(catPresetsRead().store, on)); },
+                // labels of the categories `presetId` is the default for ("Movies", "TV" ...)
+                labelsFor: function (presetId) {
+                    return catPresetsFor(catPresetsRead().store, presetId).map(catPresetLabel);
+                },
+                applied: function () { return catPresetApplied ? JSON.parse(JSON.stringify(catPresetApplied)) : null; },
+                override: catPresetOverride,
+                undo: catPresetUndo,
             },
         };
 
@@ -6070,6 +6394,13 @@ iframe#GM_config {
                 ".pnotice { margin:6px 0; padding:6px 8px; border:1px solid #6d4c41; border-radius:6px;",
                 "  background:rgba(255,183,77,0.08); color:#ffb74d; font-size:11px; display:flex; gap:8px; align-items:center; }",
                 ".pnotice[hidden] { display:none; }",
+                ".cpmap { display:grid; grid-template-columns:auto 1fr; gap:4px 8px; align-items:center; padding:4px 0 8px; border-bottom:1px solid #232323; font-size:12px; }",
+                ".cpmap label { color:#bbb; }",
+                ".prow .pcats { flex:0 1 auto; color:#888; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:40%; }",
+                ".cpmap select { min-width:0; }",
+                ".cpnote { margin:4px 0; font-size:11px; color:#999; }",
+                ".cpnote[hidden] { display:none; }",
+                ".cpnote .linkbtn { background:none; border:0; padding:0; color:#64b5f6; text-decoration:underline; cursor:pointer; font:inherit; }",
                 ".pnotice span { flex:1 1 auto; }",
                 ".legend-wrap { padding:6px 0; }",
                 ".legend-btn { width:22px; height:22px; border-radius:50%; border:1px solid #444; background:#222;",
@@ -6168,6 +6499,7 @@ iframe#GM_config {
                 '      <input type="text" id="rbhl-f-uploaderAllow" placeholder="e.g. NeoNoir" data-fkey="uploaderAllow"></div>',
                 '    <div class="row"><label for="rbhl-f-uploaderBlock">Hide uploaders<span class="sub">comma-separated</span></label>',
                 '      <input type="text" id="rbhl-f-uploaderBlock" data-fkey="uploaderBlock"></div>',
+                '    <div class="cpnote" data-role="cp-note" role="status" hidden><span data-role="cp-note-text"></span> &middot; <button type="button" class="linkbtn" data-action="catpreset-undo" data-role="cp-undo" title="Restore the filters you had before">undo</button></div>',
                 '    <div class="row"><label>Reset filters<span class="sub" data-role="f-status">no filters active</span></label>',
                 '      <button class="btn" type="button" data-action="filters-reset" title="Clear every filter">Reset filters</button></div>',
                 '    <div class="row"><label for="rbhl-preset-name">Presets<span class="sub">save the filters above under a name</span>',
@@ -6177,6 +6509,9 @@ iframe#GM_config {
                 '    <div class="pnotice" data-role="preset-notice" role="status" hidden><span data-role="preset-notice-text"></span>',
                 '      <button class="btn sm" type="button" data-action="presets-reset" title="Delete every saved preset">Reset presets</button></div>',
                 '    <div class="plist" data-role="presets" role="list" aria-label="Saved presets"></div>',
+                '    <div class="row"><label for="rbhl-cpAuto">Auto-apply category presets<span class="sub" data-role="cp-sub">apply a preset when you open a category page; editing filters there wins for this tab</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-cpAuto" data-cpauto="1"><span class="slider"></span></label></div>',
+                '    <div class="cpmap" data-role="cpmap" role="group" aria-label="Preset per category"></div>',
                 '    <div class="section-title">Keys</div>',
                 '    <div class="row"><label>Keyboard shortcuts<span class="sub">H hide below threshold &middot; M this panel &middot; / search &middot; J/K next/prev row (not while typing)</span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
@@ -6353,6 +6688,7 @@ iframe#GM_config {
                 var n = document.querySelectorAll('tr.lista2[data-rb-filtered="1"]').length;
                 show("f-status", hl.filters.active() ? n + " rows hidden by filters" : "no filters active");
                 renderFilterCats();
+                renderCatNote();
                 if (panel.classList.contains("open")) renderPresets(); // closed: openPanel() re-renders
             }
             function syncFilters() {
@@ -6379,6 +6715,7 @@ iframe#GM_config {
             // one control changed: no syncFilters() here, so the caret in a text box stays put
             function dispatchFilter(key, value, cat) {
                 if (!hl.filters) return;
+                if (hl.catPresets) hl.catPresets.override(); // #25: a manual edit beats the category preset
                 var st = hl.filters.get();
                 if (key === "cat") {
                     st.hideCats = st.hideCats.filter(function (c) { return c !== cat; });
@@ -6413,10 +6750,12 @@ iframe#GM_config {
             }
             function renderPresets(force) {
                 if (!hl.presets || !elPresets) return;
+                renderCatPresets(force);
                 var list = hl.presets.list();
                 var status = hl.presets.status();
                 var on = hl.presets.matching();
-                var key = JSON.stringify([list.map(function (p) { return [p.id, p.name]; }), on, presetRenaming, status]);
+                var cpMap = hl.catPresets ? hl.catPresets.get().map : {};
+                var key = JSON.stringify([list.map(function (p) { return [p.id, p.name]; }), on, presetRenaming, status, cpMap]);
                 if (!force && key === presetsKey) return;
                 presetsKey = key;
                 var notice = root.querySelector('[data-role="preset-notice"]');
@@ -6451,6 +6790,15 @@ iframe#GM_config {
                         nm.textContent = p.name;
                         nm.title = p.name;
                         row.appendChild(nm);
+                        var cats = hl.catPresets ? hl.catPresets.labelsFor(p.id) : [];
+                        if (cats.length) {
+                            var pc = document.createElement("span");
+                            pc.className = "pcats";
+                            pc.setAttribute("data-role", "preset-cats");
+                            pc.textContent = cats.join(", ");
+                            pc.title = "Auto-applied on: " + cats.join(", ");
+                            row.appendChild(pc);
+                        }
                         row.appendChild(presetBtn("Apply", "preset-apply", p.id, "Apply this preset's filters"));
                         row.appendChild(presetBtn("Rename", "preset-rename", p.id));
                         row.appendChild(presetBtn("Delete", "preset-delete", p.id));
@@ -6461,6 +6809,86 @@ iframe#GM_config {
                     var ri = elPresets.querySelector('[data-role="preset-rename"]');
                     if (ri) { ri.focus(); ri.select(); }
                 }
+            }
+
+            // ---- per-category default presets (#25) ------------------------
+            // One <select> per category (a preset may serve several); options built with textContent.
+            var elCpMap = root.querySelector('[data-role="cpmap"]');
+            var cpKey = null;
+            function renderCatPresets(force) {
+                if (!hl.catPresets || !hl.presets || !elCpMap) return;
+                var list = hl.presets.list();
+                var cp = hl.catPresets.get();
+                // same presets: only sync values (keeps focus in a <select> the user is changing)
+                var key = JSON.stringify(list.map(function (p) { return [p.id, p.name]; }));
+                var rebuild = force || key !== cpKey;
+                cpKey = key;
+                var auto = root.querySelector('[data-cpauto]');
+                if (auto) auto.checked = !!cp.auto;
+                var sub = root.querySelector('[data-role="cp-sub"]');
+                if (sub) {
+                    sub.textContent = !list.length
+                        ? "save a preset first, then pick one per category below"
+                        : Object.keys(cp.map).length
+                          ? "apply a preset when you open a category page; editing filters there wins for this tab"
+                          : "pick a preset for a category below to use this";
+                }
+                if (!rebuild) {
+                    elCpMap.querySelectorAll("select[data-cpcat]").forEach(function (sel) {
+                        var v = cp.map[sel.getAttribute("data-cpcat")] || "";
+                        if (sel.value !== v) sel.value = v;
+                    });
+                    return;
+                }
+                elCpMap.textContent = "";
+                hl.catPresets.categories().forEach(function (c) {
+                    var lab = document.createElement("label");
+                    lab.setAttribute("for", "rbhl-cp-" + c.id);
+                    lab.textContent = c.label;
+                    var sel = document.createElement("select");
+                    sel.id = "rbhl-cp-" + c.id;
+                    sel.setAttribute("data-cpcat", c.id);
+                    sel.disabled = !list.length;
+                    var none = document.createElement("option");
+                    none.value = "";
+                    none.textContent = "\u2014 none \u2014";
+                    sel.appendChild(none);
+                    list.forEach(function (p) {
+                        var o = document.createElement("option");
+                        o.value = p.id;
+                        o.textContent = p.name;
+                        sel.appendChild(o);
+                    });
+                    sel.value = cp.map[c.id] || "";
+                    elCpMap.appendChild(lab);
+                    elCpMap.appendChild(sel);
+                });
+            }
+            function dispatchCatPreset(cat, presetId) {
+                if (!hl.catPresets) return;
+                var r = hl.catPresets.set(cat, presetId);
+                presetError(r && r.error);
+                renderPresets();
+            }
+            function dispatchCatAuto(on) {
+                if (!hl.catPresets) return;
+                hl.catPresets.setAuto(!!on);
+                renderPresets();
+            }
+            // "Auto-applied <preset> for <category> · undo" in the filter section
+            function renderCatNote() {
+                var note = root.querySelector('[data-role="cp-note"]');
+                if (!note) return;
+                var a = hl.catPresets ? hl.catPresets.applied() : null;
+                if (!a) {
+                    note.setAttribute("hidden", "");
+                    return;
+                }
+                root.querySelector('[data-role="cp-note-text"]').textContent =
+                    "Auto-applied preset \u201c" + a.name + "\u201d for " + a.label;
+                var u = root.querySelector('[data-role="cp-undo"]');
+                if (u) u.hidden = !a.canUndo;
+                note.removeAttribute("hidden");
             }
             function listPresets() {
                 return hl.presets ? hl.presets.list() : [];
@@ -6481,6 +6909,7 @@ iframe#GM_config {
                     r = hl.presets.save(elPresetName ? elPresetName.value : "");
                     if (!r.error && elPresetName) elPresetName.value = "";
                 } else if (action === "preset-apply") {
+                    if (hl.catPresets) hl.catPresets.override();
                     applyPreset(id);
                 } else if (action === "preset-rename") {
                     presetRenaming = id;
@@ -6615,6 +7044,9 @@ iframe#GM_config {
                 // saved presets (#10): [{ id, name, filters, created }] / apply one by id (#25 reuses these)
                 listPresets: listPresets,
                 applyPreset: applyPreset,
+                // per-category default presets (#25)
+                dispatchCatPreset: dispatchCatPreset,
+                dispatchCatAuto: dispatchCatAuto,
                 isOpen: function () { return panel.classList.contains("open"); },
                 // Called by page-world click handler with the data-action value.
                 dispatchAction: function (action, id) {
@@ -6626,7 +7058,14 @@ iframe#GM_config {
                         refreshCounter();
                     }
                     else if (action === "legend") toggleLegend();
-                    else if (action === "filters-reset") setFilterState(hl.filters ? hl.filters.defaults() : null);
+                    else if (action === "filters-reset") {
+                        if (hl.catPresets) hl.catPresets.override();
+                        setFilterState(hl.filters ? hl.filters.defaults() : null);
+                    } else if (action === "catpreset-undo") {
+                        if (hl.catPresets) hl.catPresets.undo();
+                        syncFilters();
+                        refreshCounter();
+                    }
                     else if (action === "open-legacy") {
                         closePanel();
                         try { GM_config.open(); } catch (err) {}
@@ -6707,7 +7146,11 @@ iframe#GM_config {
                         if (!t || !t.dataset || !window.__rbhlPanel) return;
                         var key = t.dataset.key;
                         var gmckey = t.dataset.gmckey;
-                        if (t.dataset.fkey) {
+                        if (t.dataset.cpcat) {
+                            window.__rbhlPanel.dispatchCatPreset(t.dataset.cpcat, t.value);
+                        } else if (t.dataset.cpauto) {
+                            window.__rbhlPanel.dispatchCatAuto(t.checked);
+                        } else if (t.dataset.fkey) {
                             // idempotent (sets, never toggles): input + change for one edit is harmless
                             window.__rbhlPanel.dispatchFilter(t.dataset.fkey, t.type === "checkbox" ? t.checked : t.value, t.dataset.cat);
                         } else if (key) {
