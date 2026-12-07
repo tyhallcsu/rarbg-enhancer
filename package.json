@@ -38,9 +38,10 @@
         "test:legend": "node --test test/r-legend.test.mjs",
         "test:proxy": "node --test test/proxy.test.mjs",
         "test:search-mc": "node --test test/search-mc.test.mjs",
+        "test:counts": "node --test test/counts.test.mjs",
         "test:filters": "node --test test/filters.test.mjs",
         "test:presets": "node --test test/presets.test.mjs",
-        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover && npm run test:magnet && npm run test:seen && npm run test:keys && npm run test:sort && npm run test:dark && npm run test:legend && npm run test:proxy && npm run test:search-mc && npm run test:filters && npm run test:presets",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover && npm run test:magnet && npm run test:seen && npm run test:keys && npm run test:sort && npm run test:dark && npm run test:legend && npm run test:proxy && npm run test:search-mc && npm run test:filters && npm run test:presets && npm run test:counts",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
     },
