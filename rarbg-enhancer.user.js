@@ -3766,7 +3766,11 @@ iframe#GM_config {
     function copyAllVisibleMagnets() {
         const mls = Array.from(document.querySelectorAll("a.torrent-ml")).filter((a) => {
             const tr = a.closest("tr");
-            return a.style.display !== "none" && !(tr && tr.style.display === "none");
+            if (a.style.display === "none") return false;
+            if (!tr) return true;
+            // rows hidden by stylesheet rules (ignore list #18, hide-below / spam-hide data-rb-below)
+            // have no inline display:none, so check the rendered box instead
+            return tr.style.display !== "none" && tr.getAttribute("data-rb-below") !== "1" && tr.getClientRects().length > 0;
         });
         return copyMagnets(mls);
     }
