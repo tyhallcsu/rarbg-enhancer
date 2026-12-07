@@ -5264,6 +5264,20 @@ iframe#GM_config {
             filterRefresh();
             return filterCompiled;
         }
+        // one-field edit: fn mutates a copy of the filters this page uses NOW, re-resolved rather than
+        // the cached ones. Another tab may have turned auto-apply off or unmapped / deleted the preset
+        // since this page rendered; building the edit from the stale preset state would then save
+        // preset + edit as the user's own filters (rbhl_filters). Returns true when the page's
+        // filters had changed under it (the panel then re-renders its fields).
+        function filterEditState(fn) {
+            var e = filterEffective();
+            var stale = !filterSource || filterSource.source !== e.source || filterSource.cat !== e.cat ||
+                JSON.stringify(filterNormalize(filterSource.state)) !== JSON.stringify(filterNormalize(e.state));
+            var st = filterNormalize(e.state);
+            fn(st);
+            filterSetState(st);
+            return stale;
+        }
         // recompute the effective filters and re-check every row (also after a mapping / toggle change)
         function filterRefresh() {
             filterCompiled = null;
@@ -5949,6 +5963,7 @@ iframe#GM_config {
             filters: {
                 get: function () { return filterNormalize(filterGet().state); },
                 set: filterSetState,
+                edit: filterEditState,
                 defaults: filterDefaults,
                 errors: function () { return filterGet().errors; },
                 active: filterActive,
@@ -6865,14 +6880,19 @@ iframe#GM_config {
             // one control changed: no syncFilters() here, so the caret in a text box stays put
             function dispatchFilter(key, value, cat) {
                 if (!hl.filters) return;
-                var st = hl.filters.get();
-                if (key === "cat") {
-                    st.hideCats = st.hideCats.filter(function (c) { return c !== cat; });
-                    if (!value) st.hideCats.push(cat);
-                } else {
-                    st[key] = value;
-                }
-                hl.filters.set(st);
+                var apply = function (st) {
+                    if (key === "cat") {
+                        st.hideCats = st.hideCats.filter(function (c) { return c !== cat; });
+                        if (!value) st.hideCats.push(cat);
+                    } else {
+                        st[key] = value;
+                    }
+                };
+                // edit the filters this page uses now (another tab may have changed which ones apply)
+                var stale = hl.filters.edit
+                    ? hl.filters.edit(apply)
+                    : (function () { var st = hl.filters.get(); apply(st); hl.filters.set(st); return false; })();
+                if (stale) syncFilters();
                 refreshCounter();
             }
             syncFilters();
