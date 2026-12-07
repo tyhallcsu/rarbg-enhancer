@@ -7,6 +7,7 @@
 //   /torrents/2/             -> rargb-torrents-p2.html
 //   /torrents/3/             -> 404
 //   /movies/                 -> rargb-movies-p1.html
+//   /movies/hevc+x265/       -> rargb-movies-p1.html (a subcategory listing, #25)
 //   /movies/2/               -> rargb-movies-p2.html
 //   /movies/3/               -> LAST_PAGE_EDIT(movies-p2): no next link, torrent ids made unique
 //   /tv/                     -> movies-p1 with both pagers' hrefs /movies/N/ -> /tv/N/
@@ -94,6 +95,7 @@ function route(pathname) {
         case "/torrents/2/":
             return read("rargb-torrents-p2.html");
         case "/movies/":
+        case "/movies/hevc+x265/":
             return read("rargb-movies-p1.html");
         case "/movies/2/":
             return read("rargb-movies-p2.html");

@@ -211,15 +211,29 @@ test("auto-apply: default ON only matters once a mapping exists; toggle off -> n
     assert.equal(catPresetResolve(s, "movies", { presets: "x" }), null);
 });
 
-test("catPresetSession: sanitizes per-tab override / undo state and never throws", () => {
-    assert.deepEqual(plain(catPresetSession(null)), { ov: {}, prev: {}, of: {} });
-    assert.deepEqual(plain(catPresetSession("{bad")), { ov: {}, prev: {}, of: {} });
-    assert.deepEqual(plain(catPresetSession("[1]")), { ov: {}, prev: {}, of: {} });
+test("catPresetSession: sanitizes per-tab overrides (of) and never throws; older ov / prev state is dropped", () => {
+    for (const raw of [null, "{bad", "[1]", 5, { of: [] }, { of: "x" }]) assert.deepEqual(plain(catPresetSession(raw)), { of: {} }, JSON.stringify(raw));
     const r = catPresetSession(
-        JSON.stringify({ ov: { movies: 1, TV: true, nope: 1, games: 0 }, prev: { movies: { v: 1, include: "x" }, tv: "str", music: [] } })
+        JSON.stringify({ ov: { movies: 1, tv: 1 }, prev: { movies: { v: 1, include: "x" } }, of: { movies: { v: 1, maxSize: "9 GB" }, TV: { v: 1 }, nope: { v: 1 }, music: "x", games: [] } })
     );
-    assert.deepEqual(plain(r), { ov: { movies: 1, tv: 1 }, prev: { movies: { v: 1, include: "x" } }, of: {} });
-    // manual filters are kept only for overridden categories
-    const o = catPresetSession({ ov: { movies: 1 }, of: { movies: { v: 1, maxSize: "9 GB" }, tv: { v: 1 }, music: "x" } });
-    assert.deepEqual(plain(o).of, { movies: { v: 1, maxSize: "9 GB" } });
+    assert.deepEqual(plain(r), { of: { movies: { v: 1, maxSize: "9 GB" }, tv: { v: 1 } } });
+});
+
+// D4 (review round 3): on live rargb.to every row's category icon links to a subcategory listing
+// such as /movies/hevc+x265/ (test/fixtures/live/rargb-movies-p1.html). Those pages list only that
+// category, so the category's preset applies there too.
+test("(D4) subcategory listings of a mapped category (/movies/hevc+x265/, /tv/hd/, page N) resolve to that category", () => {
+    const fx = readFileSync(fileURLToPath(new URL("./fixtures/live/rargb-movies-p1.html", import.meta.url)), "utf8");
+    assert.match(fx, /<a href="\/movies\/hevc\+x265\/"><img src="[^"]*cat_new17\.gif"/, "precondition: live rows link their category icon to the subcategory listing");
+    const cases = [
+        ["/movies/hevc+x265/", "movies"],
+        ["/movies/hevc+x265/2/", "movies"],
+        ["/movies/hd/", "movies"],
+        ["/tv/hd/", "tv"],
+        ["/games/pc-game/", "games"],
+        ["/xxx/hentai/", "xxx"],
+        ["/music/mp3/4/", "music"],
+        ["/apps/pc-software/", "software"],
+    ];
+    for (const [p, want] of cases) assert.equal(catPageCategory(p, ""), want, p);
 });
