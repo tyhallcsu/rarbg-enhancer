@@ -5,6 +5,7 @@
 // Network policy (mirrors what the live site did on 2026-12-06, never the internet):
 //   https://rargb.to/*  -> proxied to the local fixture server, so the page runs under the
 //                          real origin and the script's same-origin fetches work
+//   proxy.duckduckgo.com -> local 4x6 PNG (never the network)
 //   dyncdn.me           -> 404 (the old RARBG CDN is dead)
 //   detail-page image hosts (IMAGE_HOSTS) -> a real 4x6 PNG; BROKEN_IMG_URL -> 404
 //   everything else     -> aborted
@@ -122,6 +123,11 @@ export async function openWithUserscript(browser, url, { gmPreset = {}, serverOr
             if (!serverOrigin) return route.abort("blockedbyclient");
             const res = await route.fetch({ url: serverOrigin + u.pathname + u.search });
             return route.fulfill({ response: res });
+        }
+        if (u.hostname === "proxy.duckduckgo.com") {
+            // never fetch from DuckDuckGo: record the request and answer with a local 4x6 PNG
+            imageRequests.push(req.url());
+            return route.fulfill({ status: 200, contentType: "image/png", body: PNG_4x6 });
         }
         if (/(^|\.)dyncdn\.me$/.test(u.hostname)) {
             imageRequests.push(req.url());

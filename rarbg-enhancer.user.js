@@ -6279,15 +6279,39 @@ function getImagesFromUrl(url) {
     }
 }
 
+const DESCRIPTION_IMG_SELECTOR = "#description > a > img, a.description-tb > img, td.lista img.descrimg";
+
 function proxifyDescriptionThumbnails() {
     // opt-in since v6.5.1: off by default (ENABLE_IMAGE_PROXY, reload required)
     if (!GM_config.get("ENABLE_IMAGE_PROXY", false)) return;
-    document.querySelectorAll("#description > a > img, a.description-tb > img").forEach((img) => {
+    document.querySelectorAll(DESCRIPTION_IMG_SELECTOR).forEach((img) => {
+        const cur = img.getAttribute("src");
+        if (!cur || /^data:/i.test(cur) || DDG.test(cur)) return; // never double-proxy
         img.src = descriptionThumbSrc(img.src, true);
     });
 }
-// test hook (harness cannot reach script-scoped functions)
-try { unsafeWindow.__rbhlProxifyThumbs = proxifyDescriptionThumbnails; } catch (e) { /* no unsafeWindow */ }
+
+/** torrent detail pages only: proxify once at load, and again only if the page adds images later */
+function installDescriptionProxy() {
+    try {
+        if (!/\/torrent\//.test(location.pathname)) return;
+        if (!GM_config.get("ENABLE_IMAGE_PROXY", false)) return;
+        proxifyDescriptionThumbnails();
+        const mo = new MutationObserver((muts) => {
+            for (const m of muts) {
+                for (const n of m.addedNodes) {
+                    if (n.nodeType === 1 && (n.matches?.("img") || n.querySelector?.("img"))) {
+                        proxifyDescriptionThumbnails();
+                        return;
+                    }
+                }
+            }
+        });
+        mo.observe(document.body, { childList: true, subtree: true });
+    } catch (e) {
+        console.error("image proxy:", e);
+    }
+}
 
 function replaceAllImageHosts(imgs = null) {
     if (!imgs || !imgs.length) {
@@ -6706,3 +6730,5 @@ function isInViewport(element) {
 
     return rect.top >= 0 && rect.left >= 0 && rect.bottom <= windowHeight && rect.right <= windowWidth;
 }
+
+installDescriptionProxy();

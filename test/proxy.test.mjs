@@ -40,7 +40,12 @@ after(async () => {
     if (server) await server.close();
 });
 
-test("(px1) ENABLE_IMAGE_PROXY defaults off, shows in the modal, and gates proxifyDescriptionThumbnails", async () => {
+const DETAIL = SITE_ORIGIN + "/torrent/some-detail-page-6772371.html"; // odd id -> detail-screens fixture
+const DDG_PREFIX = "https://proxy.duckduckgo.com/iu/?u=";
+const srcs = (page) =>
+    page.evaluate(() => [...document.querySelectorAll("td.lista img.descrimg")].map((i) => i.getAttribute("src")));
+
+test("(px1) ENABLE_IMAGE_PROXY defaults off and shows in the modal", async () => {
     const { page, context } = await openWithUserscript(browser, SITE_ORIGIN + "/movies/", { serverOrigin: server.origin });
     try {
         await page.waitForSelector(".lista2t tr.lista2");
@@ -48,19 +53,48 @@ test("(px1) ENABLE_IMAGE_PROXY defaults off, shows in the modal, and gates proxi
         const box = page.locator("#rbhl-ENABLE_IMAGE_PROXY");
         assert.equal(await box.count(), 1, "toggle missing from the modal");
         assert.equal(await box.isChecked(), false, "must default to off");
-        const run = () =>
-            page.evaluate(() => {
-                document.querySelectorAll("#rbhl-px").forEach((n) => n.remove());
-                const d = document.createElement("div");
-                d.id = "rbhl-px";
-                d.innerHTML = '<a class="description-tb"><img src="https://i.example.invalid/x.jpg"></a>';
-                document.body.append(d);
-                window.__rbhlProxifyThumbs();
-                return d.querySelector("img").getAttribute("src");
+    } finally {
+        await context.close();
+    }
+});
+
+test("(px2) detail page, proxy off: every descrimg src is unchanged", async () => {
+    const { page, context, imageRequests } = await openWithUserscript(browser, DETAIL, { serverOrigin: server.origin });
+    try {
+        const original = await page.evaluate(() => [...document.querySelectorAll("td.lista img.descrimg")].map((i) => i.getAttribute("src")));
+        assert.ok(original.length > 0, "fixture has descrimg images");
+        await page.waitForTimeout(500);
+        const now = await srcs(page);
+        assert.deepEqual(now, original);
+        assert.ok(!now.some((x) => x.includes("duckduckgo")));
+        assert.ok(!imageRequests.some((u) => u.includes("duckduckgo")));
+    } finally {
+        await context.close();
+    }
+});
+
+test("(px3) detail page, proxy on: every descrimg src is DDG-proxied exactly once", async () => {
+    const { page, context } = await openWithUserscript(browser, DETAIL, {
+        serverOrigin: server.origin,
+        gmPreset: { GM_config: JSON.stringify({ ENABLE_IMAGE_PROXY: true }) },
+        beforeInject: async (p) => {
+            // original (pre-script) srcs, remembered for the assertion
+            await p.evaluate(() => {
+                window.__orig = [...document.querySelectorAll("td.lista img.descrimg")].map((i) => i.getAttribute("src"));
             });
-        assert.equal(await run(), "https://i.example.invalid/x.jpg", "proxied while the toggle is off");
-        await box.evaluate((el) => el.click());
-        assert.equal(await run(), "https://proxy.duckduckgo.com/iu/?u=" + encodeURIComponent("https://i.example.invalid/x.jpg") + "&f=1");
+        },
+    });
+    try {
+        const orig = await page.evaluate(() => window.__orig);
+        assert.ok(orig.length > 0);
+        await page.waitForTimeout(500);
+        const now = await srcs(page);
+        assert.equal(now.length, orig.length);
+        now.forEach((src, i) => {
+            assert.ok(src.startsWith(DDG_PREFIX), "not proxied: " + src);
+            assert.ok(src.includes(encodeURIComponent(orig[i])), "original not encoded: " + src);
+            assert.equal(src.split(DDG_PREFIX).length, 2, "double-proxied: " + src);
+        });
     } finally {
         await context.close();
     }
