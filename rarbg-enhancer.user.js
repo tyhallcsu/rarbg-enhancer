@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RARBG Enhancer + Highlighter (Merged)
 // @namespace    https://github.com/tyhallcsu/rarbg-enhancer
-// @version      6.4.2
+// @version      6.5.0
 // @description  Fork of RARBG Enhancer 6 merged with the v5 Dynamic Column Highlighting script. Auto-solve CAPTCHA, infinite scroll, magnet shortcuts, thumbnails, image search links, plus seeder-based row highlighting, hide-below-threshold, and a floating modal settings panel.
 // @author       tyhallcsu
 // @contributor  Faris Hijazi (original author)
@@ -101,6 +101,66 @@ const debug = !!GM_getValue("rbhl_debug", false);
 function dlog(...a) {
     if (debug) console.log(...a);
 }
+// @@export-begin
+const EXPORT_FIELDS = ["title", "pageUrl", "magnet", "torrent", "category", "size", "seeders", "leechers", "uploader"];
+/**
+ * Normalise one cell value: null/undefined/NaN -> "", everything else trimmed string.
+ * @param {*} v
+ * @returns {string}
+ */
+function exportCell(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "number" && !isFinite(v)) return "";
+    return String(v).replace(/\s+/g, " ").trim();
+}
+/**
+ * Escape one CSV field per RFC 4180 (quote when it holds ", comma, CR or LF).
+ * @param {*} v
+ * @returns {string}
+ */
+function csvEscape(v) {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+/**
+ * @param {Object[]} records - objects keyed by EXPORT_FIELDS (missing keys allowed)
+ * @returns {string} JSON array; every field present, missing values are ""
+ */
+function toExportJson(records) {
+    return JSON.stringify(
+        records.map((r) => {
+            const o = {};
+            EXPORT_FIELDS.forEach((f) => (o[f] = exportCell(r[f])));
+            return o;
+        }),
+        null,
+        2
+    );
+}
+/**
+ * @param {Object[]} records
+ * @returns {string} RFC 4180 CSV with header row, CRLF line endings
+ */
+function toExportCsv(records) {
+    const lines = [EXPORT_FIELDS.join(",")];
+    records.forEach((r) => lines.push(EXPORT_FIELDS.map((f) => csvEscape(exportCell(r[f]))).join(",")));
+    return lines.join("\r\n") + "\r\n";
+}
+/**
+ * Concise clipboard text: one line per row, "title | size | S:seeders L:leechers | link".
+ * @param {Object[]} records
+ * @returns {string}
+ */
+function toExportText(records) {
+    return records
+        .map((r) => {
+            const link = exportCell(r.magnet) || exportCell(r.pageUrl);
+            return [exportCell(r.title), exportCell(r.size), "S:" + exportCell(r.seeders) + " L:" + exportCell(r.leechers), link].join(" | ");
+        })
+        .join("\n");
+}
+// @@export-end
+
 if (typeof GM_registerMenuCommand !== "undefined") {
     GM_registerMenuCommand("Toggle debug logging", () => {
         const next = !GM_getValue("rbhl_debug", false);
@@ -168,7 +228,7 @@ const codeToCatMap = reverseMapping(catCodeMap);
 const catKeyMap = {
     v: "Movies",
     s: "TV shows",
-    m: "Music",
+    u: "Music",
     w: "Software",
     x: "XXX",
     g: "Games",
@@ -587,6 +647,12 @@ const SearchEngines = {
                 label: "hoverPreview",
                 type: "checkbox",
                 title: "show a large full-resolution preview next to the cursor while hovering a thumbnail",
+                default: true,
+            },
+            rowTooltip: {
+                label: "rowTooltip",
+                type: "checkbox",
+                title: "show a small tooltip with size, seeders/leechers, category, uploader and date when hovering or focusing a result title",
                 default: true,
             },
             // blocking
@@ -1076,6 +1142,16 @@ iframe#GM_config {
                 for (const tbodyEl of tbodyEls) {
                     const mldlCol = appendColumn(tbodyEl, "ML DL<br>Download all", "File", addDlAndMl);
                     mldlCol.header.addEventListener("click", downloadAllTorrents);
+                    const bulk = createElement(
+                        '<a class="torrent-mc-all" href="javascript:void(0);" title="Copy all visible magnets" style="cursor:pointer;text-decoration:none">&#128203; Copy all</a>'
+                    );
+                    bulk.addEventListener("click", (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        copyAllVisibleMagnets();
+                    });
+                    mldlCol.header.appendChild(document.createElement("br"));
+                    mldlCol.header.appendChild(bulk);
                 }
 
                 if (GM_config.get("infiniteScrolling") && !isOnTop10page) {
@@ -1496,6 +1572,7 @@ iframe#GM_config {
             })();
 
             if (isOnIndexPage) initHoverGallery();
+            if (isOnIndexPage) initRowTooltip();
 
             // batch = { rows: newly added tr.lista2 rows, roots: added subtrees } (see observeDocument)
             observeDocument((batch) => {
@@ -1549,6 +1626,95 @@ iframe#GM_config {
         }
     });
 
+    // (#17) Single-key shortcuts: H toggle hide-below-threshold, M toggle the modal,
+    // / focus search, J/K walk visible rows. Pure mapper so it is unit-testable;
+    // returns an action name or null. Ignores typing targets and modifier combos.
+    function rbhlKeyAction(e) {
+        if (!e || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return null;
+        // Events from inside the modal's shadow root are retargeted to the host div,
+        // so resolve the real origin via composedPath() before the typing check.
+        const path = typeof e.composedPath === "function" ? e.composedPath() : null;
+        const t = (path && path.length && path[0]) || e.target;
+        if (t && t.nodeType === 1) {
+            const tag = (t.tagName || "").toUpperCase();
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable) return null;
+        }
+        switch (String(e.key)) {
+            case "h":
+            case "H":
+                return "toggleHide";
+            case "m":
+            case "M":
+                return "togglePanel";
+            case "/":
+                return "focusSearch";
+            case "j":
+            case "J":
+                return "nextRow";
+            case "k":
+            case "K":
+                return "prevRow";
+        }
+        return null;
+    }
+
+    function rbhlVisibleRows() {
+        return Array.from(document.querySelectorAll(".lista2t > tbody > tr.lista2")).filter(
+            (r) => r.getAttribute("data-rb-below") !== "1" && r.getClientRects().length > 0
+        );
+    }
+
+    function rbhlMoveSelection(dir) {
+        const rows = rbhlVisibleRows();
+        if (!rows.length) return;
+        if (!document.getElementById("rbhl-kb-style")) {
+            const st = document.createElement("style");
+            st.id = "rbhl-kb-style";
+            st.textContent = "tr.rbhl-kb-sel { outline: 2px solid #4a9eff !important; outline-offset: -2px; }";
+            (document.head || document.documentElement).appendChild(st);
+        }
+        const cur = document.querySelector("tr.rbhl-kb-sel");
+        let i = cur ? rows.indexOf(cur) : -1;
+        if (cur) cur.classList.remove("rbhl-kb-sel");
+        i = i === -1 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + dir));
+        rows[i].classList.add("rbhl-kb-sel");
+        rows[i].scrollIntoView({ block: "center" });
+    }
+
+    function rbhlRunKeyAction(action) {
+        if (action === "toggleHide") {
+            const hl = unsafeWindow.__rbhl;
+            if (!hl) return false;
+            if (unsafeWindow.__rbhlPanel && unsafeWindow.__rbhlPanel.setHideBelow) {
+                unsafeWindow.__rbhlPanel.setHideBelow(!hl.settings.hideBelow);
+            } else {
+                hl.settings.hideBelow = !hl.settings.hideBelow;
+                hl.apply();
+            }
+        } else if (action === "togglePanel") {
+            if (!unsafeWindow.__rbhlPanel) return false;
+            unsafeWindow.__rbhlPanel.toggle();
+        } else if (action === "focusSearch") {
+            const bar = document.querySelector("#searchinput");
+            if (!bar) return false;
+            bar.click();
+            bar.scrollIntoView();
+            bar.select();
+            bar.setSelectionRange(bar.value.length, bar.value.length);
+        } else if (action === "nextRow") rbhlMoveSelection(1);
+        else if (action === "prevRow") rbhlMoveSelection(-1);
+        else return false;
+        return true;
+    }
+
+    document.addEventListener("keydown", function (e) {
+        const action = rbhlKeyAction(e);
+        if (action && rbhlRunKeyAction(action)) e.preventDefault();
+    });
+    try {
+        unsafeWindow.__rbhlKeys = { action: rbhlKeyAction, run: rbhlRunKeyAction };
+    } catch (err) {}
+
     (function bindKeys() {
         if (typeof Mousetrap === "undefined") return;
         Mousetrap.bind(["space"], (e) => {
@@ -1570,16 +1736,7 @@ iframe#GM_config {
             } catch (err) {}
             GM_config.open();
         });
-        Mousetrap.bind(["/"], (e) => {
-            console.log("clicking search input");
-
-            e.preventDefault();
-            const searchBar = document.querySelector("#searchinput");
-            searchBar.click();
-            searchBar.scrollIntoView();
-            searchBar.select();
-            searchBar.setSelectionRange(searchBar.value.length, searchBar.value.length);
-        });
+        // "/" (focus search) now lives in the shared keydown dispatcher above (rbhlKeyAction).
 
         Mousetrap.bind(["`"], (e) => toggleThumbnailSize());
 
@@ -1830,14 +1987,79 @@ iframe#GM_config {
      * @param {HTMLTableRowElement[]=} rows - only filter these (newly appended) rows; the other rows
      *  already reflect the current query. Without an array (e.g. called as a keyup handler) every row is filtered.
      */
+    // @@qhl-begin
+    // Pure search-term highlight helpers (no DOM / GM access) so test/qhl.test.mjs can eval them.
+    // Positive terms only: "-term" excludes are skipped. Terms are matched literally (regex-escaped).
+    function qhlTerms(query) {
+        const seen = {};
+        const out = [];
+        String(query || "")
+            .split(/[\s!$%^&*()_+|~=`{}\[\]:";'<>?,.\/]+/)
+            .forEach((t) => {
+                if (!t || t.charAt(0) === "-") return;
+                const k = t.toLowerCase();
+                if (seen[k]) return;
+                seen[k] = true;
+                out.push(t);
+            });
+        return out.sort((a, b) => b.length - a.length);
+    }
+    // Split text into [{ text, hit }] segments. Output is plain text (never HTML), so injection-safe.
+    function qhlSegments(text, terms) {
+        text = String(text == null ? "" : text);
+        if (!terms || !terms.length || !text) return [{ text: text, hit: false }];
+        const re = new RegExp(terms.map((t) => t.replace(/[.*+?^${}()|[\]\\\-]/g, "\\$&")).join("|"), "ig");
+        const segs = [];
+        let last = 0;
+        let m;
+        while ((m = re.exec(text))) {
+            if (!m[0]) {
+                re.lastIndex++;
+                continue;
+            }
+            if (m.index > last) segs.push({ text: text.slice(last, m.index), hit: false });
+            segs.push({ text: m[0], hit: true });
+            last = m.index + m[0].length;
+        }
+        if (last < text.length) segs.push({ text: text.slice(last), hit: false });
+        return segs;
+    }
+    // @@qhl-end
+
+    // Highlight positive search terms inside a title link without touching its markup beyond text nodes.
+    function applyQueryHighlight(a, terms) {
+        a.querySelectorAll("mark.rbhl-q").forEach((m) => m.replaceWith(document.createTextNode(m.textContent)));
+        a.normalize();
+        if (!terms.length) return;
+        const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        for (const node of nodes) {
+            const segs = qhlSegments(node.nodeValue, terms);
+            if (!segs.some((g) => g.hit)) continue;
+            const frag = document.createDocumentFragment();
+            for (const g of segs) {
+                if (!g.hit) frag.appendChild(document.createTextNode(g.text));
+                else {
+                    const mk = document.createElement("mark");
+                    mk.className = "rbhl-q";
+                    mk.style.cssText = "background:#ffe066;color:inherit;font-weight:bold;padding:0";
+                    mk.textContent = g.text;
+                    frag.appendChild(mk);
+                }
+            }
+            node.replaceWith(frag);
+        }
+    }
+
     function updateSearch(rows) {
         if (!searchBox) throw new Error("Search box not found");
         const query = searchBox.value.trim();
         const torrents = Array.isArray(rows)
             ? rows
                   .filter((row) => row.matches("table > tbody > tr.lista2"))
-                  .flatMap((row) => Array.from(row.querySelectorAll("a[title]")))
-            : document.querySelectorAll("table > tbody > tr.lista2 a[title]");
+                  .flatMap((row) => Array.from(row.querySelectorAll("a[title]:not(.torrent-mc):not(.torrent-mc-all)")))
+            : document.querySelectorAll("table > tbody > tr.lista2 a[title]:not(.torrent-mc):not(.torrent-mc-all)");
         const convertedQuery = query
             .replace(/[!$%^&*()_+|~=`{}\[\]:";'<>?,.\/]+/g, ".")
             .trim()
@@ -1850,6 +2072,9 @@ iframe#GM_config {
             }
             return true;
         })();
+
+        const qhlOn = !!GM_getValue("rbhl_highlightTerms", true);
+        const qhlList = qhlOn ? qhlTerms(query) : [];
 
         const regex = new RegExp(
             convertedQuery.replace(/-/g, "|").replace(/\|\|/g, "|").replace(/^\|/, ""), // '|' that is at the beginning of a word
@@ -1886,6 +2111,7 @@ iframe#GM_config {
                         : negativeMatches.length || !positiveMatches.length);
                 a.closest(".lista2").style.display = hideCondition ? "none" : "";
             } // skip if empty title
+            applyQueryHighlight(a, qhlOn ? qhlList : []);
 
             // DONE: make it so that it doesn't just check if "query" starts with '-', rather, check each match and check if each word starts with '-'
         }
@@ -1998,7 +2224,7 @@ iframe#GM_config {
 
         const titleToLinkEntries = rows
             .filter((row) => row.matches("table > tbody > tr.lista2"))
-            .flatMap((row) => Array.from(row.querySelectorAll("a[title]")))
+            .flatMap((row) => Array.from(row.querySelectorAll("a[title]:not(.torrent-mc):not(.torrent-mc-all)")))
             .filter((a) => !a.rbGrouped)
             .map((a) => {
                 a.rbGrouped = true;
@@ -2324,6 +2550,29 @@ iframe#GM_config {
         return cache;
     }
     // @@thumb-end
+
+    // ---- magnet copy helpers (pure; unit-tested in test/magnet.test.mjs) ------------------
+    // @@magnet-begin
+    /** the href when it is a real magnet URI, else "" */
+    function magnetUriOf(href) {
+        const h = typeof href === "string" ? href.trim() : "";
+        return /^magnet:\?/i.test(h) ? h : "";
+    }
+
+    /** bulk text: valid magnet URIs only, deduped, one per line */
+    function joinMagnets(list) {
+        const seen = new Set();
+        const out = [];
+        for (const item of list || []) {
+            const m = magnetUriOf(item);
+            if (m && !seen.has(m)) {
+                seen.add(m);
+                out.push(m);
+            }
+        }
+        return out.join("\n");
+    }
+    // @@magnet-end
 
     // ---- hover gallery helpers (pure; unit-tested in test/hover.test.mjs) ----------------
     // @@hover-begin
@@ -2692,6 +2941,147 @@ iframe#GM_config {
         }
         thumbCacheStore(job.id, urls);
         thumbFinish(job.id, urls);
+    }
+
+    // ---- row tooltip content builder (pure; unit-tested in test/r-hover.test.mjs) ---------
+    // @@tip-begin
+    /**
+     * Classify a result row's cells (plain text, in DOM order) into tooltip fields.
+     * Pattern-based, so it survives the extra columns this script inserts.
+     * cells: [{ text, links }] where links = joined link text of the cell (category cell).
+     */
+    function rowTipFields(title, cells) {
+        const f = {
+            title: String(title || "").trim(),
+            category: "",
+            date: "",
+            size: "",
+            seeders: "",
+            leechers: "",
+            uploader: "",
+        };
+        let sizeAt = -1;
+        let dateAt = -1;
+        const list = Array.isArray(cells) ? cells : [];
+        list.forEach((c, i) => {
+            const t = String((c && c.text) || "").replace(/\s+/g, " ").trim();
+            if (!f.date && /^\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?$/.test(t)) {
+                f.date = t;
+                dateAt = i;
+            } else if (!f.size && /^\d+(?:[.,]\d+)?\s*[KMGT]i?B$/i.test(t)) {
+                f.size = t;
+                sizeAt = i;
+            }
+        });
+        // the category cell sits right before the date cell
+        if (dateAt > 0 && list[dateAt - 1] && list[dateAt - 1].links) f.category = String(list[dateAt - 1].links).trim();
+        if (sizeAt >= 0) {
+            const txt = (i) => String((list[i] && list[i].text) || "").replace(/\s+/g, " ").trim();
+            const num = (t) => /^\d+$/.test(t);
+            if (num(txt(sizeAt + 1))) f.seeders = txt(sizeAt + 1);
+            if (f.seeders && num(txt(sizeAt + 2))) f.leechers = txt(sizeAt + 2);
+            if (f.leechers) f.uploader = txt(sizeAt + 3);
+        }
+        return f;
+    }
+
+    /** ordered [label, value] pairs for the tooltip body; empty fields are skipped */
+    function rowTipLines(f) {
+        const out = [];
+        if (f.size) out.push(["Size", f.size]);
+        if (f.seeders || f.leechers) out.push(["S/L", (f.seeders || "0") + " / " + (f.leechers || "0")]);
+        if (f.category) out.push(["Category", f.category]);
+        if (f.uploader) out.push(["Uploader", f.uploader]);
+        if (f.date) out.push(["Date", f.date]);
+        return out;
+    }
+    // @@tip-end
+
+    // ---- row tooltip: details already in the row markup, no network ----------------------
+    const rowTipState = { el: null, timer: 0, anchor: null, inited: false };
+
+    function rowTipAnchorOf(el) {
+        const a = el && el.closest && el.closest('tr.lista2 a[href^="/torrent/"]');
+        return a && a.closest("tr.lista2") ? a : null;
+    }
+
+    function rowTipHide() {
+        clearTimeout(rowTipState.timer);
+        rowTipState.timer = 0;
+        rowTipState.anchor = null;
+        if (rowTipState.el) rowTipState.el.style.display = "none";
+    }
+
+    function rowTipShow(a) {
+        const row = a.closest("tr.lista2");
+        if (!row) return;
+        const cells = Array.from(row.cells).map((c) => ({
+            text: c.textContent,
+            links: c.querySelector("img") ? "" : Array.from(c.querySelectorAll("a")).map((x) => x.textContent).join(""),
+        }));
+        const lines = rowTipLines(rowTipFields(a.getAttribute("title") || a.textContent, cells));
+        if (!lines.length) return;
+        let el = rowTipState.el;
+        if (!el) {
+            el = rowTipState.el = document.createElement("div");
+            el.id = "rbhl-row-tip";
+            el.setAttribute("role", "tooltip");
+            document.body.appendChild(el);
+        }
+        // textContent only: row text is never parsed as HTML
+        el.textContent = "";
+        for (const [k, v] of lines) {
+            const d = document.createElement("div");
+            const b = document.createElement("b");
+            b.textContent = k + ": ";
+            d.appendChild(b);
+            d.appendChild(document.createTextNode(v));
+            el.appendChild(d);
+        }
+        el.style.visibility = "hidden";
+        el.style.display = "block";
+        const r = a.getBoundingClientRect();
+        const pos = hoverPlace(r.left, r.bottom, el.offsetWidth, el.offsetHeight, window.innerWidth, window.innerHeight, 6);
+        el.style.left = pos.left + "px";
+        el.style.top = pos.top + "px";
+        el.style.visibility = "";
+        rowTipState.anchor = a;
+    }
+
+    function initRowTooltip() {
+        if (rowTipState.inited || !GM_config.get("rowTooltip")) return;
+        rowTipState.inited = true;
+        addCss(
+            [
+                "#rbhl-row-tip { position: fixed; left: 0; top: 0; z-index: 2147482998; pointer-events: none; display: none;",
+                "  max-width: 360px; padding: 6px 8px; background: #111; color: #eee; font: 12px/1.45 sans-serif;",
+                "  border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.55); animation: rbhl-tip-in .12s ease-out; }",
+                "#rbhl-row-tip b { color: #4fc3f7; font-weight: 600; }",
+                "@keyframes rbhl-tip-in { from { opacity: 0; } to { opacity: 1; } }",
+                "@media (prefers-reduced-motion: reduce) { #rbhl-row-tip { animation: none; } }",
+            ].join("\n"),
+            "rbhl-row-tip-css"
+        );
+        const open = (e) => {
+            const a = rowTipAnchorOf(e.target);
+            if (!a || a === rowTipState.anchor) return;
+            rowTipHide();
+            rowTipState.anchor = a;
+            rowTipState.timer = setTimeout(() => rowTipShow(a), 250);
+        };
+        const close = (e) => {
+            const a = rowTipAnchorOf(e.target);
+            if (a && a === rowTipState.anchor) rowTipHide();
+        };
+        document.addEventListener("mouseover", open, { passive: true });
+        document.addEventListener("focusin", open);
+        document.addEventListener("mouseout", close, { passive: true });
+        document.addEventListener("focusout", close);
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") rowTipHide();
+        });
+        window.addEventListener("scroll", rowTipHide, { passive: true, capture: true });
+        document.addEventListener("click", rowTipHide, true);
     }
 
     // ---- hover gallery: scrub screenshots + high-res preview -----------------------------
@@ -3299,6 +3689,94 @@ iframe#GM_config {
         }
     }
 
+    // ---- magnet copy: per-row button + bulk "copy all visible" (DOM side) ----------------
+    let magnetToastTimer = 0;
+    function magnetToast(msg, ok = true) {
+        let t = document.getElementById("rarbg-magnet-toast");
+        if (!t) {
+            t = document.createElement("div");
+            t.id = "rarbg-magnet-toast";
+            t.setAttribute("role", "status");
+            // z-index one below 2147483647: the ad remover (AD_SEL) deletes any inline
+            // style containing that value, which would eat this toast instantly.
+            t.style.cssText =
+                "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483646;padding:8px 14px;border-radius:6px;color:#fff;font:13px sans-serif;pointer-events:none;";
+            document.body.appendChild(t);
+        }
+        t.style.background = ok ? "#2e7d32" : "#c62828";
+        t.textContent = msg;
+        t.style.display = "block";
+        clearTimeout(magnetToastTimer);
+        magnetToastTimer = setTimeout(() => (t.style.display = "none"), 2200);
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+        }
+        return legacyCopy(text);
+    }
+    function legacyCopy(text) {
+        return new Promise((resolve, reject) => {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.cssText = "position:fixed;left:-9999px;top:0;";
+            document.body.appendChild(ta);
+            ta.select();
+            let ok = false;
+            try {
+                ok = document.execCommand("copy");
+            } catch (e) {}
+            ta.remove();
+            ok ? resolve() : reject(new Error("copy failed"));
+        });
+    }
+
+    /** resolve a row's magnet URI, fetching the detail page (existing data-href path) when only a placeholder is present */
+    function resolveMagnet(ml) {
+        const have = magnetUriOf(ml.magnetHref) || magnetUriOf(ml.href);
+        if (have) return Promise.resolve(have);
+        const tUrl = ml.getAttribute("data-href");
+        if (!tUrl) return Promise.resolve("");
+        return fetch(tUrl, { credentials: "include" })
+            .then((r) => r.text())
+            .then((html) => {
+                const doc = new DOMParser().parseFromString(html, "text/html");
+                const a = doc.querySelector('a[href^="magnet:"]');
+                const m = a ? magnetUriOf(a.getAttribute("href")) : "";
+                if (m) {
+                    ml.href = m;
+                    ml.magnetHref = m;
+                }
+                return m;
+            })
+            .catch(() => "");
+    }
+
+    function copyMagnets(mls, label) {
+        if (!mls.length) return magnetToast("No magnets to copy", false);
+        return Promise.all(mls.map(resolveMagnet))
+            .then((list) => {
+                const text = joinMagnets(list);
+                if (!text) throw new Error("none resolved");
+                const n = text.split("\n").length;
+                return copyText(text).then(() => magnetToast(label || `Copied ${n} magnet${n === 1 ? "" : "s"}`));
+            })
+            .catch(() => magnetToast("Could not copy magnet(s)", false));
+    }
+
+    function copyAllVisibleMagnets() {
+        const mls = Array.from(document.querySelectorAll("a.torrent-ml")).filter((a) => {
+            const tr = a.closest("tr");
+            if (a.style.display === "none") return false;
+            if (!tr) return true;
+            // rows hidden by stylesheet rules (ignore list #18, hide-below / spam-hide data-rb-below)
+            // have no inline display:none, so check the rendered box instead
+            return tr.style.display !== "none" && tr.getAttribute("data-rb-below") !== "1" && tr.getClientRects().length > 0;
+        });
+        return copyMagnets(mls);
+    }
+
     function downloadAllTorrents() {
         dlog("downloadAllTorrents()");
         const visibleTorrentAnchors = document.querySelectorAll(
@@ -3534,6 +4012,16 @@ iframe#GM_config {
 
         cell.appendChild(ml); // magnet ink
 
+        const mc = createElement(
+            '<a class="torrent-mc" href="javascript:void(0);" title="Copy magnet link" style="display:table-cell;padding:5px;cursor:pointer;text-decoration:none">&#128203;</a>'
+        );
+        mc.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            copyMagnets([ml], "Magnet copied");
+        });
+        cell.appendChild(mc);
+
         return magnetUriStr;
     }
 
@@ -3657,6 +4145,13 @@ iframe#GM_config {
             hideBelow: "rbhl_hideBelow",
             autoScrollAssist: "rbhl_autoScrollAssist",
             palette: "rbhl_palette",
+            spamEnabled: "rbhl_spamEnabled",
+            spamHide: "rbhl_spamHide",
+            spamThreshold: "rbhl_spamThreshold",
+            spamKeywords: "rbhl_spamKeywords",
+            highlightTerms: "rbhl_highlightTerms",
+            showIgnored: "rbhl_showIgnored",
+            seen: "rbhl_seen",
         };
         var DEFAULTS = {
             enabled: true,
@@ -3664,10 +4159,64 @@ iframe#GM_config {
             color: "#c0edc8",
             hideBelow: false,
             autoScrollAssist: true,
+            highlightTerms: true,
             // Tiering is opt-in (issue #13); out of the box every highlighted row
             // uses the single configured colour (issue #5: #c0edc8).
             palette: "single",
+            // anti-spam scoring (issue #22): badge on by default, hiding opt-in
+            spamEnabled: true,
+            spamHide: false,
+            spamThreshold: 60,
+            spamKeywords: "",
+            showIgnored: false,
         };
+
+        // @@seen-begin
+        // Pure seen/ignore-list logic (no DOM / GM access) so test/r-seen.test.mjs can eval it.
+        // The list is a plain map { id: "i" (ignored) | "s" (seen) } keyed by a stable id.
+        function seenNorm(v) {
+            return String(v == null ? "" : v).toLowerCase().replace(/\s+/g, " ").trim();
+        }
+        // Stable id from title + size (same release on any mirror -> same id); FNV-1a 32-bit.
+        function seenId(title, size) {
+            var str = seenNorm(title) + "|" + seenNorm(size);
+            var h = 0x811c9dc5;
+            for (var i = 0; i < str.length; i++) {
+                h ^= str.charCodeAt(i);
+                h = (h * 0x01000193) >>> 0;
+            }
+            return "t" + ("00000000" + h.toString(16)).slice(-8);
+        }
+        function seenParse(raw) {
+            var out = {};
+            if (!raw || typeof raw !== "object") return out;
+            Object.keys(raw).forEach(function (k) {
+                if (raw[k] === "i" || raw[k] === "s") out[k] = raw[k];
+            });
+            return out;
+        }
+        function seenSet(map, id, state) {
+            if (!id) return map;
+            if (state === "i" || state === "s") map[id] = state;
+            else delete map[id];
+            return map;
+        }
+        function seenState(map, id) {
+            return Object.prototype.hasOwnProperty.call(map, id) ? map[id] : "";
+        }
+        function seenIsIgnored(map, id) {
+            return seenState(map, id) === "i";
+        }
+        // Clicking a state again clears it.
+        function seenToggle(map, id, state) {
+            return seenSet(map, id, seenState(map, id) === state ? "" : state);
+        }
+        function seenCount(map) {
+            var n = 0;
+            for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k) && map[k] === "i") n++;
+            return n;
+        }
+        // @@seen-end
 
         // @@color-begin
         // Pure colour math (no DOM / GM access) so test/color.test.mjs can eval it.
@@ -3758,7 +4307,167 @@ iframe#GM_config {
             }
             return { bg: bg, fg: textColorFor(bg), tier: tier };
         }
+        // Legend entries built from the SAME tier maths the row colouring uses
+        // (seederTier + getHighlightColor), so the legend cannot drift.
+        // Returns [{ tier, bg, fg, min, max, label }] ; single palette -> one entry.
+        function tierLegendEntries(threshold, max, baseHex, palette) {
+            var lo = Math.max(1, threshold), hi = Math.max(1, max), out = [], t, n, k, c;
+            if (palette === "single") {
+                c = getHighlightColor(lo, threshold, max, baseHex, palette);
+                return [{ tier: 0, bg: c.bg, fg: c.fg, min: threshold, max: null, label: threshold + "+ seeders" }];
+            }
+            for (t = 0; t < RB_TIERS; t++) {
+                // smallest integer n whose seederTier is >= t (tier 0 starts at the threshold)
+                n = t === 0 ? lo : Math.ceil(lo * Math.pow(hi / lo, t / RB_TIERS));
+                if (hi > lo) {
+                    for (k = 0; k < 3 && seederTier(n, threshold, max) < t; k++) n++;
+                    for (k = 0; k < 3 && n > lo && seederTier(n - 1, threshold, max) >= t; k++) n--;
+                }
+                out.push({ tier: t, min: n });
+            }
+            out = out.filter(function (e, i) { return i === 0 || e.min > out[i - 1].min; });
+            return out.map(function (e, i) {
+                var nx = i + 1 < out.length ? out[i + 1].min - 1 : null;
+                var col = getHighlightColor(e.min, threshold, max, baseHex, palette);
+                return {
+                    tier: e.tier, bg: col.bg, fg: col.fg, min: e.min, max: nx,
+                    label: nx === null ? e.min + "+ seeders" : e.min + (nx > e.min ? "–" + nx : "") + " seeders",
+                };
+            });
+        }
         // @@color-end
+
+        // @@antispam-begin
+        // Local anti-spam / fake-torrent scoring (issue #22). Pure functions, no DOM / GM
+        // access, so test/antispam.test.mjs can eval this block. No external reputation
+        // service or blocklist is consulted: every signal comes from the row itself.
+        //
+        // Heuristics and weights (score = sum, capped at 100). These are GUESSES that
+        // flag rows for a closer look; legitimate uploads can trip them (false positives),
+        // which is why hiding is opt-in and the badge tooltip lists every reason.
+        //   exe       +45  executable / shortcut extension ending a word in a non-software title (.exe .scr .lnk ...)
+        //   bait      +30  "password", "codec required", "keygen", "activator" outside Software/Games
+        //   url       +15  a web address (http://, www., or a bracketed [site.com]) in the title
+        //   tiny      +35  video title claiming 720p+ but under 100 MB (or any movie/TV under 20 MB)
+        //   huge      +10  oversized for the category (movie > 120 GB, TV ep > 60 GB, music > 25 GB)
+        //   deadhuge  +10  0 seeders on a release over 50 GB (fresh uploads often show 0 seeders, so weak)
+        //   ratio     +15  0 seeders but 50+ leechers (or leechers > 200x seeders)
+        //   future    +20  release year 2-5 years ahead (2049-style sci-fi titles stay unflagged)
+        //   multires  +10  several different resolutions claimed in one title
+        //   uploader  +10  machine-generated uploader name (letters + 5+ digits, or 14+ mixed letters/digits)
+        //   keyword   +25  each user-supplied extra keyword found in the title (settings)
+        var RB_SPAM_WEIGHTS = {
+            exe: 45,
+            bait: 30,
+            url: 15,
+            tiny: 35,
+            huge: 10,
+            deadhuge: 10,
+            ratio: 15,
+            future: 20,
+            multires: 10,
+            uploader: 10,
+            keyword: 25,
+        };
+        // A badge is drawn only from this score up, so one weak signal alone stays quiet.
+        var RB_SPAM_BADGE_MIN = 20;
+        var RB_SIZE_UNITS = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824, TB: 1099511627776 };
+        /** "643.3 MB" -> bytes; NaN when unparsable */
+        function parseSizeBytes(text) {
+            var m = /([\d.,]+)\s*([KMGT]?i?B)\b/i.exec(String(text || ""));
+            if (!m) return NaN;
+            var unit = m[2].toUpperCase().replace("IB", "B");
+            var mult = RB_SIZE_UNITS[unit];
+            var n = parseFloat(m[1].replace(/,/g, ""));
+            return mult && !isNaN(n) ? n * mult : NaN;
+        }
+        /** category hint text (link hrefs, labels, "cat_new17") -> movies|tv|music|games|software|xxx|other */
+        function spamCategoryKind(hint) {
+            var s = String(hint || "").toLowerCase();
+            var code = /cat_new(\d+)/.exec(s);
+            if (code) {
+                var c = code[1];
+                if (["48", "17", "44", "45", "47", "50", "51", "52", "42", "46"].indexOf(c) > -1) return "movies";
+                if (["18", "41", "49"].indexOf(c) > -1) return "tv";
+                if (["23", "24", "25", "26"].indexOf(c) > -1) return "music";
+                if (["27", "28", "29", "30", "31", "32", "40", "53"].indexOf(c) > -1) return "games";
+                if (["33", "34", "43"].indexOf(c) > -1) return "software";
+                if (c === "4") return "xxx";
+            }
+            if (/\bxxx\b/.test(s)) return "xxx";
+            if (/\b(tv|series)\b/.test(s)) return "tv";
+            if (/\bmovies?\b/.test(s)) return "movies";
+            if (/\bmusic\b/.test(s)) return "music";
+            if (/\bgames?\b/.test(s)) return "games";
+            if (/\b(software|apps?)\b/.test(s)) return "software";
+            return "other";
+        }
+        /** "a, b ,,c" -> ["a","b","c"] (lowercased) */
+        function parseSpamKeywords(text) {
+            return String(text || "")
+                .split(",")
+                .map(function (k) { return k.trim().toLowerCase(); })
+                .filter(function (k) { return k.length > 1; });
+        }
+        /**
+         * @param {{title:string,size:number,seeders:number,leechers:number,kind:string,uploader:string}} t
+         * @param {{keywords?:string[], year?:number}} [opts]
+         * @return {{score:number, reasons:string[]}}
+         */
+        function spamScore(t, opts) {
+            opts = opts || {};
+            var W = RB_SPAM_WEIGHTS;
+            var title = String(t.title || "");
+            var lt = title.toLowerCase();
+            var kind = t.kind || "other";
+            var size = typeof t.size === "number" ? t.size : NaN;
+            var seeders = typeof t.seeders === "number" ? t.seeders : NaN;
+            var leechers = typeof t.leechers === "number" ? t.leechers : NaN;
+            var video = kind === "movies" || kind === "tv" || kind === "xxx";
+            var appish = kind === "software" || kind === "games";
+            var GB = 1073741824;
+            var MB = 1048576;
+            var score = 0;
+            var reasons = [];
+            function add(w, why) {
+                score += w;
+                reasons.push(why + " (+" + w + ")");
+            }
+            if (!appish && /\.(exe|scr|bat|cmd|msi|lnk|vbs|jar|apk|pif)(\s|$)/.test(lt))
+                add(W.exe, "executable file in a " + kind + " title");
+            if (!appish && /\b(password|passw(or)?d|codec (pack )?(required|needed)|keygen|activator|serial key)\b/.test(lt))
+                add(W.bait, "bait wording (password / codec / keygen)");
+            if (/(https?:\/\/|\bwww\.)|[[(][a-z0-9-]+\.(com|net|org|xyz|top|ru|io|cc|me|site|online)[\])]/.test(lt))
+                add(W.url, "website address in title");
+            if (video && !isNaN(size)) {
+                if ((/\b(720p|1080p|2160p|4k|uhd)\b/.test(lt) && size < 100 * MB) || size < 20 * MB)
+                    add(W.tiny, "too small for a " + kind + " release");
+                else if ((kind === "movies" && size > 120 * GB) || (kind === "tv" && size > 60 * GB && !/\b(s\d{1,2}|season|complete)\b/.test(lt)))
+                    add(W.huge, "unusually large for " + kind);
+            } else if (kind === "music" && size > 25 * GB) add(W.huge, "unusually large for music");
+            if (seeders === 0 && size > 50 * GB) add(W.deadhuge, "0 seeders on a 50 GB+ release");
+            if ((seeders === 0 && leechers >= 50) || (seeders > 0 && leechers > seeders * 200))
+                add(W.ratio, "extreme leecher/seeder ratio");
+            var year = opts.year || new Date().getFullYear();
+            var yrs = lt.match(/\b(19[5-9]\d|2\d{3})\b/g) || [];
+            for (var i = 0; i < yrs.length; i++) {
+                if (parseInt(yrs[i], 10) > year + 1 && parseInt(yrs[i], 10) <= year + 5) {
+                    add(W.future, "release year " + yrs[i] + " is in the future");
+                    break;
+                }
+            }
+            var res = {};
+            (lt.match(/\b(480p|576p|720p|1080p|2160p)\b/g) || []).forEach(function (r) { res[r] = 1; });
+            if (Object.keys(res).length > 1) add(W.multires, "several resolutions claimed");
+            var up = String(t.uploader || "").trim();
+            if (/^[a-z]{1,12}[_-]?\d{5,}$/i.test(up) || /^(?=.*\d)(?=.*[a-z])[a-z0-9]{14,}$/i.test(up))
+                add(W.uploader, "machine-generated uploader name");
+            (opts.keywords || []).forEach(function (k) {
+                if (k && lt.indexOf(k) > -1) add(W.keyword, 'keyword "' + k + '"');
+            });
+            return { score: Math.min(100, score), reasons: reasons };
+        }
+        // @@antispam-end
 
         // ---- settings I/O ----------------------------------------------------
         function gv(key, fallback) {
@@ -3797,10 +4506,28 @@ iframe#GM_config {
                 return p === "colorblind" || p === "single" || p === "default" ? p : DEFAULTS.palette;
             },
             set palette(v) { sv(KEYS.palette, v === "colorblind" || v === "single" || v === "default" ? v : DEFAULTS.palette); },
+            get showIgnored() { return !!gv(KEYS.showIgnored, DEFAULTS.showIgnored); },
+            set showIgnored(v) { sv(KEYS.showIgnored, !!v); },
             get hideBelow() { return gv(KEYS.hideBelow, DEFAULTS.hideBelow); },
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
             set autoScrollAssist(v) { sv(KEYS.autoScrollAssist, !!v); },
+            get spamEnabled() { return gv(KEYS.spamEnabled, DEFAULTS.spamEnabled); },
+            set spamEnabled(v) { sv(KEYS.spamEnabled, !!v); },
+            get spamHide() { return gv(KEYS.spamHide, DEFAULTS.spamHide); },
+            set spamHide(v) { sv(KEYS.spamHide, !!v); },
+            get spamThreshold() {
+                var n = parseInt(gv(KEYS.spamThreshold, DEFAULTS.spamThreshold), 10);
+                return isNaN(n) ? DEFAULTS.spamThreshold : Math.max(1, Math.min(100, n));
+            },
+            set spamThreshold(v) {
+                var n = parseInt(v, 10);
+                sv(KEYS.spamThreshold, isNaN(n) ? DEFAULTS.spamThreshold : Math.max(1, Math.min(100, n)));
+            },
+            get spamKeywords() { return String(gv(KEYS.spamKeywords, DEFAULTS.spamKeywords) || ""); },
+            set spamKeywords(v) { sv(KEYS.spamKeywords, String(v == null ? "" : v).slice(0, 500)); },
+            get highlightTerms() { return gv(KEYS.highlightTerms, DEFAULTS.highlightTerms); },
+            set highlightTerms(v) { sv(KEYS.highlightTerms, !!v); },
         };
 
         // ---- live CSS (no inline row.style writes) ---------------------------
@@ -3821,7 +4548,18 @@ iframe#GM_config {
                 // Colour is computed per row (getHighlightColor) and set inline on the <tr>.
                 'tr.lista2[data-rb-hl="1"] > td { background-color: inherit !important; color: inherit !important; }\n' +
                 'tr.lista2[data-rb-hl="1"] > td a { color: inherit !important; }\n' +
-                'tr.lista2[data-rb-below="1"] { display: none !important; }';
+                'tr.lista2[data-rb-below="1"] { display: none !important; }\n' +
+                // anti-spam badge (#22): amber = flagged, red = at/above the hide threshold
+                ".rb-spam-badge { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 8px;" +
+                " font: bold 10px/15px sans-serif; color: #000 !important; background: #ffd54f; cursor: help; vertical-align: middle; }\n" +
+                '.rb-spam-badge[data-rb-spam-high="1"] { background: #e53935; color: #fff !important; }\n' +
+                (settings.showIgnored
+                    ? 'tr.lista2[data-rb-ign="1"] { opacity: 0.4; }\n'
+                    : 'tr.lista2[data-rb-ign="1"] { display: none !important; }\n') +
+                'tr.lista2[data-rb-seen="1"] a[href*="/torrent/"] { opacity: 0.55; }\n' +
+                'tr.lista2[data-rb-seen="1"] .rb-seen-ctl[data-s="s"], tr.lista2[data-rb-ign="1"] .rb-seen-ctl[data-s="i"] { opacity: 1; color: #c33; }\n' +
+                '.rb-seen-ctl { cursor: pointer; opacity: 0.35; margin-left: 4px; font-size: 11px; user-select: none; }\n' +
+                '.rb-seen-ctl:hover { opacity: 1; }';
             // rewriting an unchanged stylesheet still restyles the whole page
             if (el.textContent !== css) el.textContent = css;
         }
@@ -3862,6 +4600,82 @@ iframe#GM_config {
             return columnIndexOf(seederTd);
         }
 
+
+        // ---- seen / ignore list (issue #18) ----------------------------------
+        var seenMap = null;
+        function seenLoad() {
+            if (!seenMap) seenMap = seenParse(gv(KEYS.seen, {}));
+            return seenMap;
+        }
+        function seenSave() {
+            sv(KEYS.seen, seenMap || {});
+        }
+        function rowSeenId(row) {
+            var a = row.querySelector('a[href*="/torrent/"]');
+            if (!a) return "";
+            var title = a.getAttribute("title") || a.textContent;
+            var size = "";
+            for (var i = 0; i < row.cells.length; i++) {
+                var t = row.cells[i].textContent.trim();
+                if (/^\d+(\.\d+)?\s*(B|KB|MB|GB|TB)$/i.test(t)) {
+                    size = t;
+                    break;
+                }
+            }
+            // no size cell: fall back to the detail path so the row is still addressable
+            return seenId(title, size || a.getAttribute("href"));
+        }
+        function applySeenRow(row, map) {
+            var a = row.querySelector('a[href*="/torrent/"]');
+            if (!a) return;
+            if (!row.querySelector(".rb-seen-ctl")) {
+                var cell = a.closest("td") || row.cells[0];
+                [["s", "\u{1F441}", "Mark seen"], ["i", "\u2715", "Ignore (hide this release)"]].forEach(function (d) {
+                    var b = document.createElement("span");
+                    b.className = "rb-seen-ctl";
+                    b.setAttribute("data-s", d[0]);
+                    b.title = d[2];
+                    b.textContent = d[1];
+                    cell.appendChild(b);
+                });
+            }
+            var st = seenState(map, rowSeenId(row));
+            if (st === "i") row.setAttribute("data-rb-ign", "1");
+            else row.removeAttribute("data-rb-ign");
+            if (st === "s") row.setAttribute("data-rb-seen", "1");
+            else row.removeAttribute("data-rb-seen");
+        }
+        function applySeen(rows) {
+            var map = seenLoad();
+            for (var i = 0; i < rows.length; i++) applySeenRow(rows[i], map);
+        }
+        function applySeenAll() {
+            applySeen(document.querySelectorAll(".lista2t > tbody > tr.lista2"));
+        }
+        document.addEventListener(
+            "click",
+            function (e) {
+                var t = e.target;
+                var ctl = t && t.closest && t.closest(".rb-seen-ctl");
+                if (!ctl) return;
+                var row = ctl.closest("tr.lista2");
+                if (!row) return;
+                e.preventDefault();
+                e.stopPropagation();
+                seenToggle(seenLoad(), rowSeenId(row), ctl.getAttribute("data-s"));
+                seenSave();
+                applySeenAll();
+                if (unsafeWindow.__rbhlPanel) unsafeWindow.__rbhlPanel.refreshCounter();
+                ensureScrollable();
+            },
+            true
+        );
+        function seenClear() {
+            seenMap = {};
+            seenSave();
+            applySeenAll();
+        }
+
         // ---- main pass -------------------------------------------------------
         // Every row this module touches is tagged OWNED_ATTR so the stale-clear
         // step below only ever undoes the highlighter's own work (#7). If a
@@ -3884,18 +4698,86 @@ iframe#GM_config {
                 hideBelow: settings.hideBelow,
                 color: settings.color,
                 palette: settings.palette,
+                spamEnabled: settings.spamEnabled,
+                spamHide: settings.spamHide,
+                spamThreshold: settings.spamThreshold,
+                spamKeywords: parseSpamKeywords(settings.spamKeywords),
             };
-            o.key = [o.enabled, o.threshold, o.hideBelow, o.color, o.palette].join("|");
+            o.key = [o.enabled, o.threshold, o.hideBelow, o.color, o.palette, o.spamEnabled, o.spamHide, o.spamThreshold, o.spamKeywords.join(",")].join("|");
             return o;
         }
         function rowSeeders(row, col) {
             var c = row.cells[col];
             return c ? parseInt(c.textContent.trim(), 10) : NaN;
         }
+        // ---- anti-spam row reading (#22) ---------------------------------------
+        // Size is the column left of seeders, leechers the one right of it, uploader the last cell
+        // (true for both the stock layout and the enhancer's extra Thumbnails / ML DL columns).
+        var SPAM_BADGE_CLASS = "rb-spam-badge";
+        var SPAM_ATTR = "data-rb-spam";
+        function rowSpamInfo(row, col) {
+            var cells = row.cells;
+            var a = row.querySelector('a[href*="/torrent/"]');
+            var sizeText = cells[col - 1] ? cells[col - 1].textContent : "";
+            if (isNaN(parseSizeBytes(sizeText))) {
+                for (var i = 0; i < cells.length; i++) {
+                    if (/^\s*[\d.,]+\s*[KMGT]?i?B\s*$/i.test(cells[i].textContent)) {
+                        sizeText = cells[i].textContent;
+                        break;
+                    }
+                }
+            }
+            var hint = "";
+            row.querySelectorAll('a[href*="categor"], a[href^="/"]:not([href*="/torrent/"]), img[src*="cat_new"]').forEach(function (el) {
+                hint += " " + (el.getAttribute("href") || el.getAttribute("src") || "") + " " + (el.tagName === "A" ? el.textContent : "");
+            });
+            var catCode = /category=(\d+)/.exec(hint);
+            if (catCode) hint += " cat_new" + catCode[1];
+            var lastCell = cells[cells.length - 1];
+            return {
+                title: a ? a.getAttribute("title") || a.textContent : "",
+                size: parseSizeBytes(sizeText),
+                seeders: rowSeeders(row, col),
+                leechers: cells[col + 1] ? parseInt(cells[col + 1].textContent.trim(), 10) : NaN,
+                kind: spamCategoryKind(hint),
+                uploader: lastCell && lastCell !== cells[col] ? lastCell.textContent : "",
+            };
+        }
+        // returns the spam score (0 when scoring is off); adds the badge to the title cell
+        function tagSpam(row, col, s) {
+            if (!s.spamEnabled) return 0;
+            var r = spamScore(rowSpamInfo(row, col), { keywords: s.spamKeywords });
+            if (r.score < Math.min(RB_SPAM_BADGE_MIN, s.spamThreshold)) return r.score;
+            var a = row.querySelector('a[href*="/torrent/"]');
+            var host = a ? a.parentElement : row.cells[1] || row.cells[0];
+            if (!host) return r.score;
+            // idempotent: rows re-tagged after a move (e.g. client-side sort) keep a single badge
+            row.querySelectorAll("." + SPAM_BADGE_CLASS).forEach(function (b) {
+                b.remove();
+            });
+            var badge = document.createElement("span");
+            badge.className = SPAM_BADGE_CLASS;
+            if (r.score >= s.spamThreshold) badge.setAttribute("data-rb-spam-high", "1");
+            badge.textContent = "\u26a0 " + r.score;
+            badge.title =
+                "Suspicion score " + r.score + "/100 (hide threshold " + s.spamThreshold + ")\n- " + r.reasons.join("\n- ") +
+                "\nLocal heuristics only: legitimate uploads can be flagged too.";
+            host.appendChild(badge);
+            row.setAttribute(OWNED_ATTR, "1");
+            row.setAttribute(SPAM_ATTR, String(r.score));
+            return r.score;
+        }
         // returns 1 if highlighted, -1 if hidden, 0 if untouched
         function tagRow(row, col, s, maxSeeders) {
             var cell = row.cells[col];
             if (!cell) return 0;
+            var spam = tagSpam(row, col, s);
+            if (s.spamHide && spam >= s.spamThreshold) {
+                // same hide mechanism as hideBelow: [data-rb-below] is display:none + counted as hidden
+                row.setAttribute(OWNED_ATTR, "1");
+                row.setAttribute("data-rb-below", "1");
+                return -1;
+            }
             var n = parseInt(cell.textContent.trim(), 10);
             var meets = !isNaN(n) && n >= s.threshold;
             if (meets) {
@@ -3918,7 +4800,11 @@ iframe#GM_config {
             owned.forEach(function (r) {
                 r.removeAttribute("data-rb-hl");
                 r.removeAttribute("data-rb-below");
+                r.removeAttribute(SPAM_ATTR);
                 r.removeAttribute(OWNED_ATTR);
+            });
+            document.querySelectorAll("." + SPAM_BADGE_CLASS).forEach(function (b) {
+                b.remove();
             });
             var painted = document.querySelectorAll("[" + INLINE_BG_ATTR + "]");
             painted.forEach(function (el) {
@@ -3943,6 +4829,7 @@ iframe#GM_config {
 
             var rows = document.querySelectorAll(".lista2t > tbody > tr.lista2");
             if (!rows.length) return;
+            applySeen(rows);
 
             // Master switch off -> nothing more to do; stale state is cleared.
             if (!settings.enabled) {
@@ -3988,6 +4875,7 @@ iframe#GM_config {
             passQueued = false;
             pendingRows = [];
             ensureStyle();
+            applySeen(rows.filter(function (r) { return r.isConnected && r.matches(".lista2t > tbody > tr.lista2"); }));
             if (!settings.enabled) return; // a full pass leaves rows untagged too
             var s = settingsSnapshot();
             var col = findSeederColumnIndex();
@@ -4084,7 +4972,8 @@ iframe#GM_config {
             var total = document.querySelectorAll(".lista2t > tbody > tr.lista2").length;
             var hidden = document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"]').length;
             var label =
-                hidden + " of " + total + " rows hidden below " + settings.threshold + " seeders — ";
+                hidden + " of " + total + " rows hidden " +
+                (settings.hideBelow ? "below " + settings.threshold + " seeders" : "as likely spam") + " — ";
             var div = document.querySelector("." + CAP_CLASS);
             if (!div) {
                 // an error/empty-page "Load more" is already offered: don't add a second one
@@ -4120,7 +5009,7 @@ iframe#GM_config {
         }
 
         function ensureScrollable() {
-            if (!settings.autoScrollAssist || !settings.hideBelow || !settings.enabled) {
+            if (!settings.autoScrollAssist || !(settings.hideBelow || settings.spamHide) || !settings.enabled) {
                 removeCapNotice();
                 return;
             }
@@ -4318,6 +5207,245 @@ iframe#GM_config {
                 highlightTorrents();
             },
             reHighlight: highlightTorrents,
+            getMax: function () {
+                return last ? last.max : settings.threshold;
+            },
+            // modal lives in a separate IIFE: expose the legend maths through the API
+            legendEntries: tierLegendEntries,
+            seen: {
+                count: function () { return seenCount(seenLoad()); },
+                clear: seenClear,
+            },
+        };
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", bootstrap, { once: true });
+        } else {
+            bootstrap();
+        }
+    })();
+
+    // =========================================================================
+    // RBSort: client-side column sort (#9).
+    //
+    // A small ▲/▼ toggle is added next to each sortable header (File, Added,
+    // Size, S., L.). Clicking it sorts the loaded tr.lista2 rows in place,
+    // without navigating; the server's own sort link in the header is left
+    // untouched, so it still works when clicked on purpose. The header row
+    // and every enhancer-injected cell move with their row. When infinite
+    // scroll (or anything else) adds rows, the active sort is re-applied.
+    // =========================================================================
+    (function RBSort() {
+        "use strict";
+
+        // @@sort-begin
+        var SIZE_UNITS = { B: 0, KB: 1, KIB: 1, MB: 2, MIB: 2, GB: 3, GIB: 3, TB: 4, TIB: 4, PB: 5, PIB: 5 };
+        // "1.5 GB" -> 1610612736. NaN when the text has no size.
+        function parseSizeBytes(text) {
+            var m = /(\d+(?:[.,]\d+)?)\s*([KMGTP]?I?B)\b/i.exec(String(text || ""));
+            if (!m) return NaN;
+            var unit = SIZE_UNITS[m[2].toUpperCase()];
+            if (unit === undefined) return NaN;
+            return parseFloat(m[1].replace(",", ".")) * Math.pow(1024, unit);
+        }
+        // "2026-12-06 14:41:20" (possibly followed by "5 hours ago") -> epoch ms. NaN when absent.
+        function parseAddedTime(text) {
+            var m = /(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(text || ""));
+            if (!m) return NaN;
+            return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+        }
+        function parseCount(text) {
+            var m = /\d[\d,]*/.exec(String(text || ""));
+            return m ? parseInt(m[0].replace(/,/g, ""), 10) : NaN;
+        }
+        // Sortable columns, keyed by the header cell's trimmed text.
+        var SORT_COLUMNS = {
+            File: { kind: "title", defaultDir: "asc" },
+            Added: { kind: "date", defaultDir: "desc" },
+            Size: { kind: "size", defaultDir: "desc" },
+            "S.": { kind: "seeders", defaultDir: "desc" },
+            "L.": { kind: "leechers", defaultDir: "desc" },
+        };
+        function sortKey(kind, text) {
+            if (kind === "size") return parseSizeBytes(text);
+            if (kind === "date") return parseAddedTime(text);
+            if (kind === "seeders" || kind === "leechers") return parseCount(text);
+            return String(text || "").trim();
+        }
+        var collator = typeof Intl !== "undefined" ? new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }) : null;
+        // Compares two keys of the same kind. Missing values (NaN / "") always sort last.
+        function compareSortKeys(a, b, dir) {
+            var aMiss = typeof a === "number" ? isNaN(a) : !a;
+            var bMiss = typeof b === "number" ? isNaN(b) : !b;
+            if (aMiss || bMiss) return aMiss === bMiss ? 0 : aMiss ? 1 : -1;
+            var c;
+            if (typeof a === "number") c = a < b ? -1 : a > b ? 1 : 0;
+            else c = collator ? collator.compare(a, b) : a < b ? -1 : a > b ? 1 : 0;
+            return dir === "desc" ? -c : c;
+        }
+        // Stable sort of items [{ key, index }] by key then original index.
+        function sortEntries(entries, dir) {
+            return entries.slice().sort(function (x, y) {
+                return compareSortKeys(x.key, y.key, dir) || x.index - y.index;
+            });
+        }
+        // @@sort-end
+
+        var ROW_SEL = ".lista2t > tbody > tr.lista2";
+        var BTN_CLASS = "rb-sort-btn";
+        var state = null; // { label, dir }
+        var sorting = false;
+        var resortQueued = false;
+        var observer = null;
+
+        function ensureStyle() {
+            if (document.getElementById("rb-sort-style")) return;
+            var st = document.createElement("style");
+            st.id = "rb-sort-style";
+            st.textContent =
+                "." + BTN_CLASS + " { cursor: pointer; margin-left: 3px; opacity: .55; text-decoration: none !important; font-size: 10px; user-select: none; }\n" +
+                "." + BTN_CLASS + "::after { content: attr(data-glyph); }\n" +
+                "." + BTN_CLASS + ":hover, ." + BTN_CLASS + '[data-rb-sort-active="1"] { opacity: 1; }';
+            (document.head || document.documentElement).appendChild(st);
+        }
+
+        function headerLabel(td) {
+            return (td.textContent || "").replace(/[▲▼⇅]/g, "").trim();
+        }
+
+        // Header cells of the first results table, as { label, td }.
+        function sortableHeaders() {
+            var table = document.querySelector("table.lista2t");
+            if (!table) return [];
+            var out = [];
+            table.querySelectorAll("tr > td.header6").forEach(function (td) {
+                var label = headerLabel(td);
+                if (Object.prototype.hasOwnProperty.call(SORT_COLUMNS, label)) out.push({ label: label, td: td });
+            });
+            return out;
+        }
+
+        function cellIndex(td) {
+            var i = 0;
+            while ((td = td.previousElementSibling)) i++;
+            return i;
+        }
+
+        function updateIndicators() {
+            document.querySelectorAll("." + BTN_CLASS).forEach(function (btn) {
+                var on = !!state && btn.getAttribute("data-rb-sort") === state.label;
+                btn.setAttribute("data-rb-sort-active", on ? "1" : "0");
+                // glyph via CSS ::after so header textContent stays unchanged (getColumnIndex matches on it)
+                btn.setAttribute("data-glyph", on ? (state.dir === "asc" ? "▲" : "▼") : "⇅");
+                btn.title = on
+                    ? "Sorted " + (state.dir === "asc" ? "ascending" : "descending") + " on this page (click to reverse)"
+                    : "Sort loaded rows on this page (no reload)";
+            });
+        }
+
+        function addButtons() {
+            sortableHeaders().forEach(function (h) {
+                if (h.td.querySelector("." + BTN_CLASS)) return;
+                var btn = document.createElement("a");
+                btn.href = "#";
+                btn.className = BTN_CLASS;
+                btn.setAttribute("data-rb-sort", h.label);
+                h.td.appendChild(btn);
+            });
+            updateIndicators();
+        }
+
+        function applySort() {
+            if (!state) return;
+            var header = sortableHeaders().filter(function (h) {
+                return h.label === state.label;
+            })[0];
+            if (!header) return;
+            var col = cellIndex(header.td);
+            var kind = SORT_COLUMNS[state.label].kind;
+            var byBody = new Map();
+            document.querySelectorAll(ROW_SEL).forEach(function (row) {
+                var list = byBody.get(row.parentNode);
+                if (!list) byBody.set(row.parentNode, (list = []));
+                var cell = row.cells[col];
+                var text = cell ? (kind === "title" ? (cell.querySelector("a[title]") || cell).textContent : cell.textContent) : "";
+                list.push({ row: row, key: sortKey(kind, text), index: list.length });
+            });
+            sorting = true;
+            try {
+                byBody.forEach(function (entries, tbody) {
+                    var sorted = sortEntries(entries, state.dir);
+                    var changed = sorted.some(function (e, i) {
+                        return e !== entries[i];
+                    });
+                    if (!changed) return;
+                    var anchor = entries[0].row.previousSibling; // the header row (stays put)
+                    var frag = document.createDocumentFragment();
+                    sorted.forEach(function (e) {
+                        frag.appendChild(e.row);
+                    });
+                    tbody.insertBefore(frag, anchor ? anchor.nextSibling : tbody.firstChild);
+                });
+            } finally {
+                if (observer) observer.takeRecords(); // our own moves are not "new rows"
+                sorting = false;
+            }
+        }
+
+        function onClick(e) {
+            var btn = e.target && e.target.closest ? e.target.closest("." + BTN_CLASS) : null;
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var label = btn.getAttribute("data-rb-sort");
+            if (state && state.label === label) state.dir = state.dir === "asc" ? "desc" : "asc";
+            else state = { label: label, dir: SORT_COLUMNS[label].defaultDir };
+            updateIndicators();
+            applySort();
+        }
+
+        function scheduleResort() {
+            if (resortQueued) return;
+            resortQueued = true;
+            setTimeout(function () {
+                resortQueued = false;
+                addButtons();
+                applySort();
+            }, 0);
+        }
+
+        function bootstrap() {
+            ensureStyle();
+            addButtons();
+            document.addEventListener("click", onClick, true);
+            if (!document.body) return;
+            observer = new MutationObserver(function (mutations) {
+                if (sorting) return;
+                for (var i = 0; i < mutations.length; i++) {
+                    var added = mutations[i].addedNodes;
+                    for (var j = 0; j < added.length; j++) {
+                        var n = added[j];
+                        if (n.nodeType !== 1) continue;
+                        if (n.matches("tr.lista2, td.header6") || (n.firstElementChild && n.querySelector("tr.lista2, td.header6"))) {
+                            scheduleResort();
+                            return;
+                        }
+                    }
+                }
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+        }
+
+        unsafeWindow.__rbsort = {
+            get state() {
+                return state ? { label: state.label, dir: state.dir } : null;
+            },
+            sortBy: function (label, dir) {
+                if (!Object.prototype.hasOwnProperty.call(SORT_COLUMNS, label)) return;
+                state = { label: label, dir: dir === "asc" ? "asc" : "desc" };
+                updateIndicators();
+                applySort();
+            },
         };
 
         if (document.readyState === "loading") {
@@ -4456,6 +5584,9 @@ iframe#GM_config {
                 "  text-align:right; transition:border-color 0.15s ease, box-shadow 0.15s ease; }",
                 "input[type=number]:focus { border-color:#66bb6a;",
                 "  box-shadow:0 0 0 3px rgba(102,187,106,0.18); outline:none; }",
+                "input[type=text] { width:150px; background:#111; color:#fff;",
+                "  border:1px solid #333; border-radius:6px; padding:6px 8px; font:inherit; }",
+                "input[type=text]:focus { border-color:#66bb6a; outline:none; }",
                 "input[type=color] { width:42px; height:30px; background:#111;",
                 "  border:1px solid #333; border-radius:6px; padding:2px; cursor:pointer; }",
                 // Custom toggle switch (replaces native checkbox visually)
@@ -4496,6 +5627,21 @@ iframe#GM_config {
                 "  padding:3px 8px; border-radius:10px; }",
                 ".counter .pill .num { color:#66bb6a; font-weight:600; }",
                 ".counter .pill.warn .num { color:#ffb74d; }",
+                ".legend-wrap { padding:6px 0; }",
+                ".legend-btn { width:22px; height:22px; border-radius:50%; border:1px solid #444; background:#222;",
+                "  color:#ddd; cursor:pointer; font-size:12px; line-height:1; padding:0; }",
+                ".legend-btn:hover, .legend-btn:focus-visible { border-color:#66bb6a; color:#66bb6a; outline:none; }",
+                ".legend { margin-top:6px; display:flex; flex-direction:column; gap:4px; }",
+                ".legend[hidden] { display:none; }",
+                ".legend .item { display:flex; align-items:center; gap:8px; font-size:12px; color:#ccc; }",
+                ".legend .sw { width:34px; height:16px; border-radius:3px; border:1px solid #333; flex:0 0 auto; }",
+                // Theme (#15): the panel palette is dark in every scheme, exactly as before,
+                // so light mode stays unchanged. Dark-scheme users additionally get dark
+                // native widgets (scrollbars, number spinners, colour picker) inside the
+                // shadow root. Pure CSS, scoped to this shadow root, no page selectors.
+                "@media (prefers-color-scheme: dark) {",
+                "  :host { color-scheme: dark; }",
+                "}",
                 // Reduced motion
                 "@media (prefers-reduced-motion: reduce) {",
                 "  .panel, .overlay, .fab, .switch .slider, .switch .slider::before { transition:none; }",
@@ -4531,10 +5677,31 @@ iframe#GM_config {
                 '      <input type="color" id="rbhl-color" data-key="color"></div>',
                 '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">single = one colour (default); tiered = shade by seeders; colorblind = blue-to-yellow</span></label>',
                 '      <select id="rbhl-palette" data-key="palette"><option value="single">Single colour</option><option value="default">Tiered (same hue)</option><option value="colorblind">Tiered colorblind-safe</option></select></div>',
+                '    <div class="legend-wrap">',
+                '      <button class="legend-btn" type="button" data-action="legend" id="rbhl-legend-btn" aria-expanded="false" aria-controls="rbhl-legend" aria-label="Show color legend" title="What do the row colors mean?">?</button>',
+                '      <div class="legend" id="rbhl-legend" data-role="legend" role="group" aria-label="Row color legend" hidden></div>',
+                '    </div>',
                 '    <div class="row"><label for="rbhl-hideBelow">Hide rows below threshold<span class="sub">remove low-seed rows from view</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-showIgnored">Show ignored rows<span class="sub" data-role="ign-count">0 ignored</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-showIgnored" data-key="showIgnored"><span class="slider"></span></label></div>',
+                '    <div class="row"><label>Ignore list<span class="sub">use the eye / x beside a title to mark seen or ignore</span></label>',
+                '      <button class="btn" type="button" data-action="clear-seen" title="Forget every seen / ignored release">Clear</button></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-autoScrollAssist" data-key="autoScrollAssist"><span class="slider"></span></label></div>',
+                '    <div class="section-title">Spam / fake detection</div>',
+                '    <div class="row"><label for="rbhl-spamEnabled">Suspicion badges<span class="sub">score rows with local heuristics (size vs category, bait words, .exe, ratios); hover a badge for reasons</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-spamEnabled" data-key="spamEnabled"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-spamThreshold">Suspicion threshold<span class="sub">1-100; badges at or above turn red</span></label>',
+                '      <input type="number" id="rbhl-spamThreshold" min="1" max="100" step="5" data-key="spamThreshold"></div>',
+                '    <div class="row"><label for="rbhl-spamHide">Hide rows above threshold<span class="sub">heuristics can flag real uploads: false positives happen</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-spamHide" data-key="spamHide"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-spamKeywords">Extra spam keywords<span class="sub">comma-separated, +25 each</span></label>',
+                '      <input type="text" id="rbhl-spamKeywords" placeholder="e.g. free download" data-key="spamKeywords"></div>',
+                '    <div class="row"><label for="rbhl-highlightTerms">Highlight search terms in titles<span class="sub">bold matched words from the search box</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-highlightTerms" data-key="highlightTerms"><span class="slider"></span></label></div>',
+                '    <div class="section-title">Keys</div>',
+                '    <div class="row"><label>Keyboard shortcuts<span class="sub">H hide below threshold &middot; M this panel &middot; / search &middot; J/K next/prev row (not while typing)</span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
                 '    <div class="row"><label for="rbhl-largeThumbnails">Large thumbnails</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-largeThumbnails" data-gmckey="largeThumbnails"><span class="slider"></span></label></div>',
@@ -4553,6 +5720,9 @@ iframe#GM_config {
                 '    <div class="btnrow">',
                 '      <button class="btn" type="button" data-action="open-legacy" title="Open the original GM_config panel (page reloads after Save)">Full settings…</button>',
                 '      <button class="btn primary" type="button" data-action="reset" title="Reset highlight settings to defaults">Reset</button>',
+                '      <button class="btn" type="button" data-action="export-json" title="Download the visible rows as JSON">Export JSON</button>',
+                '      <button class="btn" type="button" data-action="export-csv" title="Download the visible rows as CSV">Export CSV</button>',
+                '      <button class="btn" type="button" data-action="export-copy" title="Copy the visible rows to the clipboard">Copy</button>',
                 '    </div>',
                 '    <div class="hint">Settings apply live. <kbd>Esc</kbd> or <kbd>Ctrl</kbd>+<kbd>/</kbd> to toggle.</div>',
                 '    <div class="credits">by <a href="https://github.com/tyhallcsu/rarbg-enhancer" target="_blank" rel="noopener noreferrer">sharmanhall</a> · <a href="https://github.com/tyhallcsu/rarbg-enhancer" target="_blank" rel="noopener noreferrer">github.com/tyhallcsu/rarbg-enhancer</a></div>',
@@ -4567,6 +5737,85 @@ iframe#GM_config {
             var overlay = root.querySelector(".overlay");
             var panel = root.querySelector(".panel");
 
+            /** Collect the currently visible (not display:none / below-threshold) rows as records. */
+            // Map header labels to cell indexes per table: injected columns (Thumbnails, ML DL)
+            // shift the stock layout, so fixed indexes would read the wrong cells.
+            var EXPORT_DEFAULT_COLS = { category: 2, size: 4, seeders: 5, leechers: 6, uploader: 7 }; // stock layout
+            var EXPORT_HEADER_LABELS = { Category: "category", Size: "size", "S.": "seeders", "L.": "leechers", Uploader: "uploader" };
+            function exportColumnMap(row) {
+                var table = row.closest("table");
+                var hdr = table ? table.querySelectorAll("tr > td.header6") : [];
+                var map = {};
+                var found = false;
+                Array.prototype.forEach.call(hdr, function (td) {
+                    var label = td.textContent.replace(/[\u25b2\u25bc\u21c5]/g, "").trim();
+                    var key = EXPORT_HEADER_LABELS[label];
+                    if (key && map[key] === undefined) {
+                        map[key] = td.cellIndex;
+                        found = true;
+                    }
+                });
+                if (!found) return EXPORT_DEFAULT_COLS;
+                Object.keys(EXPORT_DEFAULT_COLS).forEach(function (k) {
+                    if (map[k] === undefined) map[k] = -1;
+                });
+                return map;
+            }
+            function collectVisibleRecords() {
+                var out = [];
+                var colCache = new Map();
+                document.querySelectorAll("tr.lista2").forEach(function (row) {
+                    if (row.dataset.rbBelow === "1" || row.style.display === "none") return;
+                    // Rows hidden by stylesheet rules (e.g. the #18 ignore list) are not visible.
+                    if (row.dataset.rbIgn === "1" && window.getComputedStyle(row).display === "none") return;
+                    var t = row.querySelector('a[href*="/torrent/"][title], a[title][href*="torrent"]');
+                    if (!t) return;
+                    var table = row.closest("table");
+                    var cols = colCache.get(table);
+                    if (!cols) colCache.set(table, (cols = exportColumnMap(row)));
+                    var tds = row.cells;
+                    var txt = function (key) {
+                        var i = cols[key];
+                        return i >= 0 && tds[i] ? tds[i].textContent : "";
+                    };
+                    var ml = row.querySelector('a[href^="magnet:"]');
+                    var dl = row.querySelector('a[href*="download.php"], a[href$=".torrent"]');
+                    out.push({
+                        title: t.getAttribute("title") || t.textContent,
+                        pageUrl: t.href,
+                        magnet: ml ? ml.href : "",
+                        torrent: dl ? dl.href : "",
+                        category: txt("category"),
+                        size: txt("size"),
+                        seeders: txt("seeders"),
+                        leechers: txt("leechers"),
+                        uploader: txt("uploader"),
+                    });
+                });
+                return out;
+            }
+            /** @param {"json"|"csv"|"copy"} kind */
+            function exportVisible(kind) {
+                var recs = collectVisibleRecords();
+                if (kind === "copy") {
+                    var text = toExportText(recs);
+                    try {
+                        navigator.clipboard.writeText(text);
+                    } catch (e) {}
+                    return text;
+                }
+                var isJson = kind === "json";
+                var body = isJson ? toExportJson(recs) : toExportCsv(recs);
+                var blob = new Blob([body], { type: isJson ? "application/json" : "text/csv" });
+                var a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = "rarbg-visible-results." + kind;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+                return body;
+            }
             // ---- seed initial values from settings -----------------------
             function syncFromSettings() {
                 root.querySelector('[data-key="enabled"]').checked = !!hl.settings.enabled;
@@ -4574,7 +5823,13 @@ iframe#GM_config {
                 root.querySelector('[data-key="color"]').value = normalizeColorForInput(hl.settings.color);
                 root.querySelector('[data-key="palette"]').value = hl.settings.palette;
                 root.querySelector('[data-key="hideBelow"]').checked = !!hl.settings.hideBelow;
+                root.querySelector('[data-key="showIgnored"]').checked = !!hl.settings.showIgnored;
                 root.querySelector('[data-key="autoScrollAssist"]').checked = !!hl.settings.autoScrollAssist;
+                root.querySelector('[data-key="spamEnabled"]').checked = !!hl.settings.spamEnabled;
+                root.querySelector('[data-key="spamThreshold"]').value = hl.settings.spamThreshold;
+                root.querySelector('[data-key="spamHide"]').checked = !!hl.settings.spamHide;
+                root.querySelector('[data-key="spamKeywords"]').value = hl.settings.spamKeywords;
+                root.querySelector('[data-key="highlightTerms"]').checked = !!hl.settings.highlightTerms;
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
                     el.checked = !!gmcGet(el.dataset.gmckey);
                 });
@@ -4585,11 +5840,43 @@ iframe#GM_config {
             var elTotal = root.querySelector('[data-role="count-total"]');
             var elHl = root.querySelector('[data-role="count-hl"]');
             var elHidden = root.querySelector('[data-role="count-hidden"]');
+            var elLegend = root.querySelector('[data-role="legend"]');
+            var elLegendBtn = root.querySelector(".legend-btn");
+            function refreshLegend() {
+                try {
+                    var s = hl.settings;
+                    var entries = hl.legendEntries(s.threshold, hl.getMax ? hl.getMax() : s.threshold, s.color, s.palette);
+                    elLegend.textContent = "";
+                    entries.forEach(function (e) {
+                        var item = document.createElement("div");
+                        item.className = "item";
+                        item.setAttribute("data-tier", e.tier);
+                        var sw = document.createElement("span");
+                        sw.className = "sw";
+                        sw.style.background = e.bg;
+                        sw.setAttribute("aria-hidden", "true");
+                        var tx = document.createElement("span");
+                        tx.textContent = e.label;
+                        item.appendChild(sw);
+                        item.appendChild(tx);
+                        elLegend.appendChild(item);
+                    });
+                } catch (e) {}
+            }
+            function toggleLegend() {
+                var open = elLegend.hasAttribute("hidden");
+                if (open) elLegend.removeAttribute("hidden"); else elLegend.setAttribute("hidden", "");
+                elLegendBtn.setAttribute("aria-expanded", open ? "true" : "false");
+                elLegendBtn.setAttribute("aria-label", open ? "Hide color legend" : "Show color legend");
+            }
             function refreshCounter() {
+                refreshLegend();
                 try {
                     elTotal.textContent = document.querySelectorAll("tr.lista2").length;
                     elHl.textContent = document.querySelectorAll('tr.lista2[data-rb-hl="1"]').length;
                     elHidden.textContent = document.querySelectorAll('tr.lista2[data-rb-below="1"]').length;
+                    var ic = root.querySelector('[data-role="ign-count"]');
+                    if (ic && hl.seen) ic.textContent = hl.seen.count() + " ignored";
                 } catch (e) {}
             }
             // Pipe into the existing __rbhl handle so the highlighter pass
@@ -4652,14 +5939,22 @@ iframe#GM_config {
                 close: closePanel,
                 toggle: togglePanel,
                 refreshCounter: refreshCounter,
+                exportVisible: exportVisible,
                 isOpen: function () { return panel.classList.contains("open"); },
                 // Called by page-world click handler with the data-action value.
                 dispatchAction: function (action) {
                     if (action === "toggle") togglePanel();
                     else if (action === "close") closePanel();
+                    else if (action === "clear-seen") {
+                        hl.seen.clear();
+                        refreshCounter();
+                    }
+                    else if (action === "legend") toggleLegend();
                     else if (action === "open-legacy") {
                         closePanel();
                         try { GM_config.open(); } catch (err) {}
+                    } else if (action === "export-json" || action === "export-csv" || action === "export-copy") {
+                        exportVisible(action.slice(7));
                     } else if (action === "reset") {
                         hl.settings.enabled = true;
                         hl.settings.threshold = 100;
@@ -4667,14 +5962,26 @@ iframe#GM_config {
                         hl.settings.palette = "single";
                         hl.settings.hideBelow = false;
                         hl.settings.autoScrollAssist = true;
+                        hl.settings.spamEnabled = true;
+                        hl.settings.spamHide = false;
+                        hl.settings.spamThreshold = 60;
+                        hl.settings.spamKeywords = "";
+                        hl.settings.highlightTerms = true;
                         syncFromSettings();
                         hl.apply();
+                        if (searchBox) updateSearch();
                         refreshCounter();
                     }
                 },
                 // Called by page-world input/change handler. `key` is either
                 // a highlighter setting key (data-key, isGmc=false) or a
                 // GM_config key (data-gmckey, isGmc=true).
+                setHideBelow: function (v) {
+                    hl.settings.hideBelow = !!v;
+                    syncFromSettings();
+                    hl.apply();
+                    refreshCounter();
+                },
                 dispatchSetting: function (key, value, isGmc) {
                     if (isGmc) {
                         gmcSet(key, value);
@@ -4686,6 +5993,7 @@ iframe#GM_config {
                     } else {
                         hl.settings[key] = value;
                         hl.apply();
+                        if (key === "highlightTerms" && searchBox) updateSearch();
                         refreshCounter();
                     }
                 },
