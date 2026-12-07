@@ -4,19 +4,18 @@
 
 ## Current state — 2026-12-06
 
-- **Version**: `6.4.2` (release PR `release/v6.4.2`; merge pending at time of writing). `@name` carries no version (#41).
+- **Version**: `6.4.2` (on main, 496deba). `@name` carries no version (#41).
 - **6.4.2**: perf fix (PR #97, merged): page watcher re-processed the whole document per added row. Live on 6.4.1: 1,150 rows, 38.7 s long tasks in ~58 s, worst freeze 1.94 s. Now only new rows, once per batch; harness at 1,440 rows worst freeze 2,265 ms -> 54 ms, late-page append 2.2 s -> ~0.1 s. Also: category blocking never worked on rargb.to (selector expected `/static/20/images/categories/`, site uses `/static/images/categories/`); now `img[src$="/cat_newN.gif"]`, covered on appended pages by tests f1-f4. Note "block XXX" is on by default, so t3 disables it.
 - **6.4.1**: with "Hide rows below threshold" on, pages where filtering left nothing to scroll stuck on page 1 (live: 24 of 25 rows hidden). Auto-scroll assist now re-checks after infinite scroll starts, after each page and on resize, and shows a "Load more" status with the hidden-row count at its safety cap (fix PR #95, merged).
 - **6.4.0**: hover-scrub screenshot gallery in the Thumbnails column (PR #93) plus high-resolution hover preview. Settings `hoverScrub` / `hoverPreview`, default on.
-- **Live checks done (2026-12-06, rargb.to)**: 6.3.1 thumbnails and paging; 6.4.0 hover scrub, hover preview, segment bar and search pages; 6.4.1 auto-load. Screenshot `test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg`.
+- **Live checks done (2026-12-06, rargb.to, Chrome)**: **6.4.2 verified live**: `/movies/` scrolled ~58 s with hide-below on (100 seeders): 2,500 rows / 100 pages, 559 visible, 0 long tasks over 50 ms, slowest frame 74 ms, frame p50 8 / p95 9 ms, 33 MB heap, 0 duplicates, 0 broken thumbnails. Same test on 6.4.1: 1,150 rows / 46 pages, 83 long tasks (38.7 s total, worst 1.94 s), per-page cost growing 239 -> 820 ms. 6.4.1 auto-load loaded pages 2-4 unscrolled (6.4.0 stayed at 1 visible row). 6.4.0 hover scrub, segment bar (one per image), full-res preview and restore on leave. 6.3.1: 0 broken thumbnails over 1,275 rows, `/torrents/N/` paging and search pages (140 rows / 7 pages) OK. Screenshot `test/artifacts/2026-12-06-v6.3.1-rargb-live.jpg`.
 - **How tests work**: `test/run.mjs` serves real rargb.to captures from `test/fixtures/live` through `test/harness/server.mjs`; `npm test` and `npm run test:strict` enforce all harness tests. `npm run ci` also runs `test:color`, `test:pager`, `test:thumbs`, `test:hover` and `test:ui`.
 - **Dashboard**: [`progress.json`](progress.json) is the source of truth; `npm run dashboard` renders [`docs/dashboard/index.html`](docs/dashboard/index.html). Claude artifact snapshot: [`docs/dashboard/artifact.html`](docs/dashboard/artifact.html).
 - **Open follow-ups**:
-  - Live 1,000-row speed re-test and category-block check after installing 6.4.2.
-  - eslint `no-undef` warnings; fix them, then flip `no-undef` to `error`.
-  - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
-  - Feature issues #8-#11, #15-#25, #35, #45.
-- _Last updated: 2026-12-06 17:50 MST_
+  - 77 ESLint warnings, including `no-undef`; fix them, then flip `no-undef` to `error`.
+  - Retry/backoff for failed page loads; CAPTCHA/challenge page mid-scroll; null-guards; lazy-load/remove the Tesseract blob. (Dedupe across pages: 0 duplicates seen live.)
+  - Open feature issues: #8, #9, #10, #11, #15, #16, #17, #18, #19, #20, #21, #22, #23, #24, #25, #35, #45.
+- _Last updated: 2026-12-06 18:15 MST_
 
 ### Previous state — 2026-05-01 (historical)
 
