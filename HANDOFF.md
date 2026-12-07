@@ -16,7 +16,7 @@
   - eslint `no-undef` warnings; fix them, then flip `no-undef` to `error`.
   - Retry/backoff for failed page loads; dedupe rows across pages; CAPTCHA page mid-scroll; null-guards; lazy-load/remove the Tesseract blob.
   - Feature issues #8-#11, #15-#25, #35, #45.
-- _Last updated: 2026-12-06 16:57 MST_
+- _Last updated: 2026-12-06 17:50 MST_
 
 ### Previous state — 2026-05-01 (historical)
 
