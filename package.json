@@ -1,42 +1,42 @@
 {
-  "name": "rarbg-enhancer",
-  "version": "6.4.2",
-  "description": "Tampermonkey userscript for RARBG mirrors — seeder-based row highlighting, filtering, and a floating settings modal.",
-  "private": true,
-  "license": "MIT",
-  "author": "sharmanhall",
-  "homepage": "https://github.com/tyhallcsu/rarbg-enhancer",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/tyhallcsu/rarbg-enhancer.git"
-  },
-  "bugs": {
-    "url": "https://github.com/tyhallcsu/rarbg-enhancer/issues"
-  },
-  "main": "rarbg-enhancer.user.js",
-  "scripts": {
-    "lint": "eslint scripts/ rarbg-enhancer.user.js",
-    "lint:fix": "eslint --fix scripts/ rarbg-enhancer.user.js",
-    "format": "prettier --write \"**/*.{js,json,md,yml,yaml}\"",
-    "format:check": "prettier --check \"**/*.{js,json,md,yml,yaml}\"",
-    "dashboard": "node scripts/build-dashboard.mjs",
-    "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
-    "test:color": "node --test test/color.test.mjs",
-    "test:pager": "node --test test/pager.test.mjs",
-    "test:thumbs": "node --test test/thumbs.test.mjs",
-    "test:hover": "node --test test/hover.test.mjs",
-    "test:ui": "node --test test/ui.test.mjs",
-    "test:dark": "node --test test/dark.test.mjs",
-    "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:dark",
-    "test": "node test/run.mjs",
-    "test:strict": "node test/run.mjs --strict"
-  },
-  "devDependencies": {
-    "eslint": "^10.16.0",
-    "playwright": "1.58.0",
-    "prettier": "^3.10.1"
-  },
-  "engines": {
-    "node": ">=20"
-  }
+    "name": "rarbg-enhancer",
+    "version": "6.4.2",
+    "description": "Tampermonkey userscript for RARBG mirrors — seeder-based row highlighting, filtering, and a floating settings modal.",
+    "private": true,
+    "license": "MIT",
+    "author": "sharmanhall",
+    "homepage": "https://github.com/tyhallcsu/rarbg-enhancer",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/tyhallcsu/rarbg-enhancer.git"
+    },
+    "bugs": {
+        "url": "https://github.com/tyhallcsu/rarbg-enhancer/issues"
+    },
+    "main": "rarbg-enhancer.user.js",
+    "scripts": {
+        "lint": "eslint scripts/ rarbg-enhancer.user.js",
+        "lint:fix": "eslint --fix scripts/ rarbg-enhancer.user.js",
+        "format": "prettier --write \"**/*.{js,json,md,yml,yaml}\"",
+        "format:check": "prettier --check \"**/*.{js,json,md,yml,yaml}\"",
+        "dashboard": "node scripts/build-dashboard.mjs",
+        "validate": "node scripts/validate-header.js rarbg-enhancer.user.js",
+        "test:color": "node --test test/color.test.mjs",
+        "test:pager": "node --test test/pager.test.mjs",
+        "test:thumbs": "node --test test/thumbs.test.mjs",
+        "test:hover": "node --test test/hover.test.mjs",
+        "test:ui": "node --test test/ui.test.mjs",
+        "test:dark": "node --test test/dark.test.mjs",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:dark",
+        "test": "node test/run.mjs",
+        "test:strict": "node test/run.mjs --strict"
+    },
+    "devDependencies": {
+        "eslint": "^10.16.0",
+        "playwright": "1.58.0",
+        "prettier": "^3.10.1"
+    },
+    "engines": {
+        "node": ">=20"
+    }
 }
