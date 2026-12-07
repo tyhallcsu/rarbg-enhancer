@@ -4328,6 +4328,236 @@ iframe#GM_config {
     })();
 
     // =========================================================================
+    // RBSort: client-side column sort (#9).
+    //
+    // A small ▲/▼ toggle is added next to each sortable header (File, Added,
+    // Size, S., L.). Clicking it sorts the loaded tr.lista2 rows in place,
+    // without navigating; the server's own sort link in the header is left
+    // untouched, so it still works when clicked on purpose. The header row
+    // and every enhancer-injected cell move with their row. When infinite
+    // scroll (or anything else) adds rows, the active sort is re-applied.
+    // =========================================================================
+    (function RBSort() {
+        "use strict";
+
+        // @@sort-begin
+        var SIZE_UNITS = { B: 0, KB: 1, KIB: 1, MB: 2, MIB: 2, GB: 3, GIB: 3, TB: 4, TIB: 4, PB: 5, PIB: 5 };
+        // "1.5 GB" -> 1610612736. NaN when the text has no size.
+        function parseSizeBytes(text) {
+            var m = /(\d+(?:[.,]\d+)?)\s*([KMGTP]?I?B)\b/i.exec(String(text || ""));
+            if (!m) return NaN;
+            var unit = SIZE_UNITS[m[2].toUpperCase()];
+            if (unit === undefined) return NaN;
+            return parseFloat(m[1].replace(",", ".")) * Math.pow(1024, unit);
+        }
+        // "2026-12-06 14:41:20" (possibly followed by "5 hours ago") -> epoch ms. NaN when absent.
+        function parseAddedTime(text) {
+            var m = /(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(text || ""));
+            if (!m) return NaN;
+            return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+        }
+        function parseCount(text) {
+            var m = /\d[\d,]*/.exec(String(text || ""));
+            return m ? parseInt(m[0].replace(/,/g, ""), 10) : NaN;
+        }
+        // Sortable columns, keyed by the header cell's trimmed text.
+        var SORT_COLUMNS = {
+            File: { kind: "title", defaultDir: "asc" },
+            Added: { kind: "date", defaultDir: "desc" },
+            Size: { kind: "size", defaultDir: "desc" },
+            "S.": { kind: "seeders", defaultDir: "desc" },
+            "L.": { kind: "leechers", defaultDir: "desc" },
+        };
+        function sortKey(kind, text) {
+            if (kind === "size") return parseSizeBytes(text);
+            if (kind === "date") return parseAddedTime(text);
+            if (kind === "seeders" || kind === "leechers") return parseCount(text);
+            return String(text || "").trim();
+        }
+        var collator = typeof Intl !== "undefined" ? new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }) : null;
+        // Compares two keys of the same kind. Missing values (NaN / "") always sort last.
+        function compareSortKeys(a, b, dir) {
+            var aMiss = typeof a === "number" ? isNaN(a) : !a;
+            var bMiss = typeof b === "number" ? isNaN(b) : !b;
+            if (aMiss || bMiss) return aMiss === bMiss ? 0 : aMiss ? 1 : -1;
+            var c;
+            if (typeof a === "number") c = a < b ? -1 : a > b ? 1 : 0;
+            else c = collator ? collator.compare(a, b) : a < b ? -1 : a > b ? 1 : 0;
+            return dir === "desc" ? -c : c;
+        }
+        // Stable sort of items [{ key, index }] by key then original index.
+        function sortEntries(entries, dir) {
+            return entries.slice().sort(function (x, y) {
+                return compareSortKeys(x.key, y.key, dir) || x.index - y.index;
+            });
+        }
+        // @@sort-end
+
+        var ROW_SEL = ".lista2t > tbody > tr.lista2";
+        var BTN_CLASS = "rb-sort-btn";
+        var state = null; // { label, dir }
+        var sorting = false;
+        var resortQueued = false;
+        var observer = null;
+
+        function ensureStyle() {
+            if (document.getElementById("rb-sort-style")) return;
+            var st = document.createElement("style");
+            st.id = "rb-sort-style";
+            st.textContent =
+                "." + BTN_CLASS + " { cursor: pointer; margin-left: 3px; opacity: .55; text-decoration: none !important; font-size: 10px; user-select: none; }\n" +
+                "." + BTN_CLASS + "::after { content: attr(data-glyph); }\n" +
+                "." + BTN_CLASS + ":hover, ." + BTN_CLASS + '[data-rb-sort-active="1"] { opacity: 1; }';
+            (document.head || document.documentElement).appendChild(st);
+        }
+
+        function headerLabel(td) {
+            return (td.textContent || "").replace(/[▲▼⇅]/g, "").trim();
+        }
+
+        // Header cells of the first results table, as { label, td }.
+        function sortableHeaders() {
+            var table = document.querySelector("table.lista2t");
+            if (!table) return [];
+            var out = [];
+            table.querySelectorAll("tr > td.header6").forEach(function (td) {
+                var label = headerLabel(td);
+                if (Object.prototype.hasOwnProperty.call(SORT_COLUMNS, label)) out.push({ label: label, td: td });
+            });
+            return out;
+        }
+
+        function cellIndex(td) {
+            var i = 0;
+            while ((td = td.previousElementSibling)) i++;
+            return i;
+        }
+
+        function updateIndicators() {
+            document.querySelectorAll("." + BTN_CLASS).forEach(function (btn) {
+                var on = !!state && btn.getAttribute("data-rb-sort") === state.label;
+                btn.setAttribute("data-rb-sort-active", on ? "1" : "0");
+                // glyph via CSS ::after so header textContent stays unchanged (getColumnIndex matches on it)
+                btn.setAttribute("data-glyph", on ? (state.dir === "asc" ? "▲" : "▼") : "⇅");
+                btn.title = on
+                    ? "Sorted " + (state.dir === "asc" ? "ascending" : "descending") + " on this page (click to reverse)"
+                    : "Sort loaded rows on this page (no reload)";
+            });
+        }
+
+        function addButtons() {
+            sortableHeaders().forEach(function (h) {
+                if (h.td.querySelector("." + BTN_CLASS)) return;
+                var btn = document.createElement("a");
+                btn.href = "#";
+                btn.className = BTN_CLASS;
+                btn.setAttribute("data-rb-sort", h.label);
+                h.td.appendChild(btn);
+            });
+            updateIndicators();
+        }
+
+        function applySort() {
+            if (!state) return;
+            var header = sortableHeaders().filter(function (h) {
+                return h.label === state.label;
+            })[0];
+            if (!header) return;
+            var col = cellIndex(header.td);
+            var kind = SORT_COLUMNS[state.label].kind;
+            var byBody = new Map();
+            document.querySelectorAll(ROW_SEL).forEach(function (row) {
+                var list = byBody.get(row.parentNode);
+                if (!list) byBody.set(row.parentNode, (list = []));
+                var cell = row.cells[col];
+                var text = cell ? (kind === "title" ? (cell.querySelector("a[title]") || cell).textContent : cell.textContent) : "";
+                list.push({ row: row, key: sortKey(kind, text), index: list.length });
+            });
+            sorting = true;
+            try {
+                byBody.forEach(function (entries, tbody) {
+                    var sorted = sortEntries(entries, state.dir);
+                    var changed = sorted.some(function (e, i) {
+                        return e !== entries[i];
+                    });
+                    if (!changed) return;
+                    var anchor = entries[0].row.previousSibling; // the header row (stays put)
+                    var frag = document.createDocumentFragment();
+                    sorted.forEach(function (e) {
+                        frag.appendChild(e.row);
+                    });
+                    tbody.insertBefore(frag, anchor ? anchor.nextSibling : tbody.firstChild);
+                });
+            } finally {
+                if (observer) observer.takeRecords(); // our own moves are not "new rows"
+                sorting = false;
+            }
+        }
+
+        function onClick(e) {
+            var btn = e.target && e.target.closest ? e.target.closest("." + BTN_CLASS) : null;
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var label = btn.getAttribute("data-rb-sort");
+            if (state && state.label === label) state.dir = state.dir === "asc" ? "desc" : "asc";
+            else state = { label: label, dir: SORT_COLUMNS[label].defaultDir };
+            updateIndicators();
+            applySort();
+        }
+
+        function scheduleResort() {
+            if (resortQueued) return;
+            resortQueued = true;
+            setTimeout(function () {
+                resortQueued = false;
+                addButtons();
+                applySort();
+            }, 0);
+        }
+
+        function bootstrap() {
+            ensureStyle();
+            addButtons();
+            document.addEventListener("click", onClick, true);
+            if (!document.body) return;
+            observer = new MutationObserver(function (mutations) {
+                if (sorting) return;
+                for (var i = 0; i < mutations.length; i++) {
+                    var added = mutations[i].addedNodes;
+                    for (var j = 0; j < added.length; j++) {
+                        var n = added[j];
+                        if (n.nodeType !== 1) continue;
+                        if (n.matches("tr.lista2, td.header6") || (n.firstElementChild && n.querySelector("tr.lista2, td.header6"))) {
+                            scheduleResort();
+                            return;
+                        }
+                    }
+                }
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+        }
+
+        unsafeWindow.__rbsort = {
+            get state() {
+                return state ? { label: state.label, dir: state.dir } : null;
+            },
+            sortBy: function (label, dir) {
+                if (!Object.prototype.hasOwnProperty.call(SORT_COLUMNS, label)) return;
+                state = { label: label, dir: dir === "asc" ? "asc" : "desc" };
+                updateIndicators();
+                applySort();
+            },
+        };
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", bootstrap, { once: true });
+        } else {
+            bootstrap();
+        }
+    })();
+
+    // =========================================================================
     // RBSettingsPanel v2: floating button + Shadow-DOM modal.
     //
     // RARBG's stylesheet is aggressive (it styles things like input, button,

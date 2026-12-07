@@ -26,7 +26,8 @@
         "test:thumbs": "node --test test/thumbs.test.mjs",
         "test:hover": "node --test test/hover.test.mjs",
         "test:ui": "node --test test/ui.test.mjs",
-        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui",
+        "test:sort": "node --test test/sort.test.mjs",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:sort",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
     },
