@@ -3657,6 +3657,8 @@ iframe#GM_config {
             hideBelow: "rbhl_hideBelow",
             autoScrollAssist: "rbhl_autoScrollAssist",
             palette: "rbhl_palette",
+            showIgnored: "rbhl_showIgnored",
+            seen: "rbhl_seen",
         };
         var DEFAULTS = {
             enabled: true,
@@ -3667,7 +3669,55 @@ iframe#GM_config {
             // Tiering is opt-in (issue #13); out of the box every highlighted row
             // uses the single configured colour (issue #5: #c0edc8).
             palette: "single",
+            showIgnored: false,
         };
+
+        // @@seen-begin
+        // Pure seen/ignore-list logic (no DOM / GM access) so test/r-seen.test.mjs can eval it.
+        // The list is a plain map { id: "i" (ignored) | "s" (seen) } keyed by a stable id.
+        function seenNorm(v) {
+            return String(v == null ? "" : v).toLowerCase().replace(/\s+/g, " ").trim();
+        }
+        // Stable id from title + size (same release on any mirror -> same id); FNV-1a 32-bit.
+        function seenId(title, size) {
+            var str = seenNorm(title) + "|" + seenNorm(size);
+            var h = 0x811c9dc5;
+            for (var i = 0; i < str.length; i++) {
+                h ^= str.charCodeAt(i);
+                h = (h * 0x01000193) >>> 0;
+            }
+            return "t" + ("00000000" + h.toString(16)).slice(-8);
+        }
+        function seenParse(raw) {
+            var out = {};
+            if (!raw || typeof raw !== "object") return out;
+            Object.keys(raw).forEach(function (k) {
+                if (raw[k] === "i" || raw[k] === "s") out[k] = raw[k];
+            });
+            return out;
+        }
+        function seenSet(map, id, state) {
+            if (!id) return map;
+            if (state === "i" || state === "s") map[id] = state;
+            else delete map[id];
+            return map;
+        }
+        function seenState(map, id) {
+            return Object.prototype.hasOwnProperty.call(map, id) ? map[id] : "";
+        }
+        function seenIsIgnored(map, id) {
+            return seenState(map, id) === "i";
+        }
+        // Clicking a state again clears it.
+        function seenToggle(map, id, state) {
+            return seenSet(map, id, seenState(map, id) === state ? "" : state);
+        }
+        function seenCount(map) {
+            var n = 0;
+            for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k) && map[k] === "i") n++;
+            return n;
+        }
+        // @@seen-end
 
         // @@color-begin
         // Pure colour math (no DOM / GM access) so test/color.test.mjs can eval it.
@@ -3797,6 +3847,8 @@ iframe#GM_config {
                 return p === "colorblind" || p === "single" || p === "default" ? p : DEFAULTS.palette;
             },
             set palette(v) { sv(KEYS.palette, v === "colorblind" || v === "single" || v === "default" ? v : DEFAULTS.palette); },
+            get showIgnored() { return !!gv(KEYS.showIgnored, DEFAULTS.showIgnored); },
+            set showIgnored(v) { sv(KEYS.showIgnored, !!v); },
             get hideBelow() { return gv(KEYS.hideBelow, DEFAULTS.hideBelow); },
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
@@ -3821,7 +3873,14 @@ iframe#GM_config {
                 // Colour is computed per row (getHighlightColor) and set inline on the <tr>.
                 'tr.lista2[data-rb-hl="1"] > td { background-color: inherit !important; color: inherit !important; }\n' +
                 'tr.lista2[data-rb-hl="1"] > td a { color: inherit !important; }\n' +
-                'tr.lista2[data-rb-below="1"] { display: none !important; }';
+                'tr.lista2[data-rb-below="1"] { display: none !important; }\n' +
+                (settings.showIgnored
+                    ? 'tr.lista2[data-rb-ign="1"] { opacity: 0.4; }\n'
+                    : 'tr.lista2[data-rb-ign="1"] { display: none !important; }\n') +
+                'tr.lista2[data-rb-seen="1"] a[href*="/torrent/"] { opacity: 0.55; }\n' +
+                'tr.lista2[data-rb-seen="1"] .rb-seen-ctl[data-s="s"], tr.lista2[data-rb-ign="1"] .rb-seen-ctl[data-s="i"] { opacity: 1; color: #c33; }\n' +
+                '.rb-seen-ctl { cursor: pointer; opacity: 0.35; margin-left: 4px; font-size: 11px; user-select: none; }\n' +
+                '.rb-seen-ctl:hover { opacity: 1; }';
             // rewriting an unchanged stylesheet still restyles the whole page
             if (el.textContent !== css) el.textContent = css;
         }
@@ -3860,6 +3919,82 @@ iframe#GM_config {
             if (!seederTd) return -1;
             cachedSeederTd = seederTd;
             return columnIndexOf(seederTd);
+        }
+
+
+        // ---- seen / ignore list (issue #18) ----------------------------------
+        var seenMap = null;
+        function seenLoad() {
+            if (!seenMap) seenMap = seenParse(gv(KEYS.seen, {}));
+            return seenMap;
+        }
+        function seenSave() {
+            sv(KEYS.seen, seenMap || {});
+        }
+        function rowSeenId(row) {
+            var a = row.querySelector('a[href*="/torrent/"]');
+            if (!a) return "";
+            var title = a.getAttribute("title") || a.textContent;
+            var size = "";
+            for (var i = 0; i < row.cells.length; i++) {
+                var t = row.cells[i].textContent.trim();
+                if (/^\d+(\.\d+)?\s*(B|KB|MB|GB|TB)$/i.test(t)) {
+                    size = t;
+                    break;
+                }
+            }
+            // no size cell: fall back to the detail path so the row is still addressable
+            return seenId(title, size || a.getAttribute("href"));
+        }
+        function applySeenRow(row, map) {
+            var a = row.querySelector('a[href*="/torrent/"]');
+            if (!a) return;
+            if (!row.querySelector(".rb-seen-ctl")) {
+                var cell = a.closest("td") || row.cells[0];
+                [["s", "\u{1F441}", "Mark seen"], ["i", "\u2715", "Ignore (hide this release)"]].forEach(function (d) {
+                    var b = document.createElement("span");
+                    b.className = "rb-seen-ctl";
+                    b.setAttribute("data-s", d[0]);
+                    b.title = d[2];
+                    b.textContent = d[1];
+                    cell.appendChild(b);
+                });
+            }
+            var st = seenState(map, rowSeenId(row));
+            if (st === "i") row.setAttribute("data-rb-ign", "1");
+            else row.removeAttribute("data-rb-ign");
+            if (st === "s") row.setAttribute("data-rb-seen", "1");
+            else row.removeAttribute("data-rb-seen");
+        }
+        function applySeen(rows) {
+            var map = seenLoad();
+            for (var i = 0; i < rows.length; i++) applySeenRow(rows[i], map);
+        }
+        function applySeenAll() {
+            applySeen(document.querySelectorAll(".lista2t > tbody > tr.lista2"));
+        }
+        document.addEventListener(
+            "click",
+            function (e) {
+                var t = e.target;
+                var ctl = t && t.closest && t.closest(".rb-seen-ctl");
+                if (!ctl) return;
+                var row = ctl.closest("tr.lista2");
+                if (!row) return;
+                e.preventDefault();
+                e.stopPropagation();
+                seenToggle(seenLoad(), rowSeenId(row), ctl.getAttribute("data-s"));
+                seenSave();
+                applySeenAll();
+                if (unsafeWindow.__rbhlPanel) unsafeWindow.__rbhlPanel.refreshCounter();
+                ensureScrollable();
+            },
+            true
+        );
+        function seenClear() {
+            seenMap = {};
+            seenSave();
+            applySeenAll();
         }
 
         // ---- main pass -------------------------------------------------------
@@ -3943,6 +4078,7 @@ iframe#GM_config {
 
             var rows = document.querySelectorAll(".lista2t > tbody > tr.lista2");
             if (!rows.length) return;
+            applySeen(rows);
 
             // Master switch off -> nothing more to do; stale state is cleared.
             if (!settings.enabled) {
@@ -3988,6 +4124,7 @@ iframe#GM_config {
             passQueued = false;
             pendingRows = [];
             ensureStyle();
+            applySeen(rows.filter(function (r) { return r.isConnected && r.matches(".lista2t > tbody > tr.lista2"); }));
             if (!settings.enabled) return; // a full pass leaves rows untagged too
             var s = settingsSnapshot();
             var col = findSeederColumnIndex();
@@ -4318,6 +4455,10 @@ iframe#GM_config {
                 highlightTorrents();
             },
             reHighlight: highlightTorrents,
+            seen: {
+                count: function () { return seenCount(seenLoad()); },
+                clear: seenClear,
+            },
         };
 
         if (document.readyState === "loading") {
@@ -4533,6 +4674,10 @@ iframe#GM_config {
                 '      <select id="rbhl-palette" data-key="palette"><option value="single">Single colour</option><option value="default">Tiered (same hue)</option><option value="colorblind">Tiered colorblind-safe</option></select></div>',
                 '    <div class="row"><label for="rbhl-hideBelow">Hide rows below threshold<span class="sub">remove low-seed rows from view</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-showIgnored">Show ignored rows<span class="sub" data-role="ign-count">0 ignored</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-showIgnored" data-key="showIgnored"><span class="slider"></span></label></div>',
+                '    <div class="row"><label>Ignore list<span class="sub">use the eye / x beside a title to mark seen or ignore</span></label>',
+                '      <button class="btn" type="button" data-action="clear-seen" title="Forget every seen / ignored release">Clear</button></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-autoScrollAssist" data-key="autoScrollAssist"><span class="slider"></span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
@@ -4574,6 +4719,7 @@ iframe#GM_config {
                 root.querySelector('[data-key="color"]').value = normalizeColorForInput(hl.settings.color);
                 root.querySelector('[data-key="palette"]').value = hl.settings.palette;
                 root.querySelector('[data-key="hideBelow"]').checked = !!hl.settings.hideBelow;
+                root.querySelector('[data-key="showIgnored"]').checked = !!hl.settings.showIgnored;
                 root.querySelector('[data-key="autoScrollAssist"]').checked = !!hl.settings.autoScrollAssist;
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
                     el.checked = !!gmcGet(el.dataset.gmckey);
@@ -4590,6 +4736,8 @@ iframe#GM_config {
                     elTotal.textContent = document.querySelectorAll("tr.lista2").length;
                     elHl.textContent = document.querySelectorAll('tr.lista2[data-rb-hl="1"]').length;
                     elHidden.textContent = document.querySelectorAll('tr.lista2[data-rb-below="1"]').length;
+                    var ic = root.querySelector('[data-role="ign-count"]');
+                    if (ic && hl.seen) ic.textContent = hl.seen.count() + " ignored";
                 } catch (e) {}
             }
             // Pipe into the existing __rbhl handle so the highlighter pass
@@ -4657,6 +4805,10 @@ iframe#GM_config {
                 dispatchAction: function (action) {
                     if (action === "toggle") togglePanel();
                     else if (action === "close") closePanel();
+                    else if (action === "clear-seen") {
+                        hl.seen.clear();
+                        refreshCounter();
+                    }
                     else if (action === "open-legacy") {
                         closePanel();
                         try { GM_config.open(); } catch (err) {}
