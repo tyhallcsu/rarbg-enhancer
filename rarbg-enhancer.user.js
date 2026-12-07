@@ -168,7 +168,7 @@ const codeToCatMap = reverseMapping(catCodeMap);
 const catKeyMap = {
     v: "Movies",
     s: "TV shows",
-    m: "Music",
+    u: "Music",
     w: "Software",
     x: "XXX",
     g: "Games",
@@ -1549,6 +1549,92 @@ iframe#GM_config {
         }
     });
 
+    // (#17) Single-key shortcuts: H toggle hide-below-threshold, M toggle the modal,
+    // / focus search, J/K walk visible rows. Pure mapper so it is unit-testable;
+    // returns an action name or null. Ignores typing targets and modifier combos.
+    function rbhlKeyAction(e) {
+        if (!e || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return null;
+        const t = e.target;
+        if (t && t.nodeType === 1) {
+            const tag = (t.tagName || "").toUpperCase();
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable) return null;
+        }
+        switch (String(e.key)) {
+            case "h":
+            case "H":
+                return "toggleHide";
+            case "m":
+            case "M":
+                return "togglePanel";
+            case "/":
+                return "focusSearch";
+            case "j":
+            case "J":
+                return "nextRow";
+            case "k":
+            case "K":
+                return "prevRow";
+        }
+        return null;
+    }
+
+    function rbhlVisibleRows() {
+        return Array.from(document.querySelectorAll(".lista2t > tbody > tr.lista2")).filter(
+            (r) => r.getAttribute("data-rb-below") !== "1" && r.getClientRects().length > 0
+        );
+    }
+
+    function rbhlMoveSelection(dir) {
+        const rows = rbhlVisibleRows();
+        if (!rows.length) return;
+        if (!document.getElementById("rbhl-kb-style")) {
+            const st = document.createElement("style");
+            st.id = "rbhl-kb-style";
+            st.textContent = "tr.rbhl-kb-sel { outline: 2px solid #4a9eff !important; outline-offset: -2px; }";
+            (document.head || document.documentElement).appendChild(st);
+        }
+        const cur = document.querySelector("tr.rbhl-kb-sel");
+        let i = cur ? rows.indexOf(cur) : -1;
+        if (cur) cur.classList.remove("rbhl-kb-sel");
+        i = i === -1 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + dir));
+        rows[i].classList.add("rbhl-kb-sel");
+        rows[i].scrollIntoView({ block: "center" });
+    }
+
+    function rbhlRunKeyAction(action) {
+        if (action === "toggleHide") {
+            const hl = unsafeWindow.__rbhl;
+            if (!hl) return false;
+            if (unsafeWindow.__rbhlPanel && unsafeWindow.__rbhlPanel.setHideBelow) {
+                unsafeWindow.__rbhlPanel.setHideBelow(!hl.settings.hideBelow);
+            } else {
+                hl.settings.hideBelow = !hl.settings.hideBelow;
+                hl.apply();
+            }
+        } else if (action === "togglePanel") {
+            if (!unsafeWindow.__rbhlPanel) return false;
+            unsafeWindow.__rbhlPanel.toggle();
+        } else if (action === "focusSearch") {
+            const bar = document.querySelector("#searchinput");
+            if (!bar) return false;
+            bar.click();
+            bar.scrollIntoView();
+            bar.select();
+            bar.setSelectionRange(bar.value.length, bar.value.length);
+        } else if (action === "nextRow") rbhlMoveSelection(1);
+        else if (action === "prevRow") rbhlMoveSelection(-1);
+        else return false;
+        return true;
+    }
+
+    document.addEventListener("keydown", function (e) {
+        const action = rbhlKeyAction(e);
+        if (action && rbhlRunKeyAction(action)) e.preventDefault();
+    });
+    try {
+        unsafeWindow.__rbhlKeys = { action: rbhlKeyAction, run: rbhlRunKeyAction };
+    } catch (err) {}
+
     (function bindKeys() {
         if (typeof Mousetrap === "undefined") return;
         Mousetrap.bind(["space"], (e) => {
@@ -1570,16 +1656,7 @@ iframe#GM_config {
             } catch (err) {}
             GM_config.open();
         });
-        Mousetrap.bind(["/"], (e) => {
-            console.log("clicking search input");
-
-            e.preventDefault();
-            const searchBar = document.querySelector("#searchinput");
-            searchBar.click();
-            searchBar.scrollIntoView();
-            searchBar.select();
-            searchBar.setSelectionRange(searchBar.value.length, searchBar.value.length);
-        });
+        // "/" (focus search) now lives in the shared keydown dispatcher above (rbhlKeyAction).
 
         Mousetrap.bind(["`"], (e) => toggleThumbnailSize());
 
@@ -4535,6 +4612,8 @@ iframe#GM_config {
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-autoScrollAssist" data-key="autoScrollAssist"><span class="slider"></span></label></div>',
+                '    <div class="section-title">Keys</div>',
+                '    <div class="row"><label>Keyboard shortcuts<span class="sub">H hide below threshold &middot; M this panel &middot; / search &middot; J/K next/prev row (not while typing)</span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
                 '    <div class="row"><label for="rbhl-largeThumbnails">Large thumbnails</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-largeThumbnails" data-gmckey="largeThumbnails"><span class="slider"></span></label></div>',
@@ -4675,6 +4754,12 @@ iframe#GM_config {
                 // Called by page-world input/change handler. `key` is either
                 // a highlighter setting key (data-key, isGmc=false) or a
                 // GM_config key (data-gmckey, isGmc=true).
+                setHideBelow: function (v) {
+                    hl.settings.hideBelow = !!v;
+                    syncFromSettings();
+                    hl.apply();
+                    refreshCounter();
+                },
                 dispatchSetting: function (key, value, isGmc) {
                     if (isGmc) {
                         gmcSet(key, value);
