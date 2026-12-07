@@ -101,6 +101,66 @@ const debug = !!GM_getValue("rbhl_debug", false);
 function dlog(...a) {
     if (debug) console.log(...a);
 }
+// @@export-begin
+const EXPORT_FIELDS = ["title", "pageUrl", "magnet", "torrent", "category", "size", "seeders", "leechers", "uploader"];
+/**
+ * Normalise one cell value: null/undefined/NaN -> "", everything else trimmed string.
+ * @param {*} v
+ * @returns {string}
+ */
+function exportCell(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "number" && !isFinite(v)) return "";
+    return String(v).replace(/\s+/g, " ").trim();
+}
+/**
+ * Escape one CSV field per RFC 4180 (quote when it holds ", comma, CR or LF).
+ * @param {*} v
+ * @returns {string}
+ */
+function csvEscape(v) {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+/**
+ * @param {Object[]} records - objects keyed by EXPORT_FIELDS (missing keys allowed)
+ * @returns {string} JSON array; every field present, missing values are ""
+ */
+function toExportJson(records) {
+    return JSON.stringify(
+        records.map((r) => {
+            const o = {};
+            EXPORT_FIELDS.forEach((f) => (o[f] = exportCell(r[f])));
+            return o;
+        }),
+        null,
+        2
+    );
+}
+/**
+ * @param {Object[]} records
+ * @returns {string} RFC 4180 CSV with header row, CRLF line endings
+ */
+function toExportCsv(records) {
+    const lines = [EXPORT_FIELDS.join(",")];
+    records.forEach((r) => lines.push(EXPORT_FIELDS.map((f) => csvEscape(exportCell(r[f]))).join(",")));
+    return lines.join("\r\n") + "\r\n";
+}
+/**
+ * Concise clipboard text: one line per row, "title | size | S:seeders L:leechers | link".
+ * @param {Object[]} records
+ * @returns {string}
+ */
+function toExportText(records) {
+    return records
+        .map((r) => {
+            const link = exportCell(r.magnet) || exportCell(r.pageUrl);
+            return [exportCell(r.title), exportCell(r.size), "S:" + exportCell(r.seeders) + " L:" + exportCell(r.leechers), link].join(" | ");
+        })
+        .join("\n");
+}
+// @@export-end
+
 if (typeof GM_registerMenuCommand !== "undefined") {
     GM_registerMenuCommand("Toggle debug logging", () => {
         const next = !GM_getValue("rbhl_debug", false);
@@ -4553,6 +4613,9 @@ iframe#GM_config {
                 '    <div class="btnrow">',
                 '      <button class="btn" type="button" data-action="open-legacy" title="Open the original GM_config panel (page reloads after Save)">Full settings…</button>',
                 '      <button class="btn primary" type="button" data-action="reset" title="Reset highlight settings to defaults">Reset</button>',
+                '      <button class="btn" type="button" data-action="export-json" title="Download the visible rows as JSON">Export JSON</button>',
+                '      <button class="btn" type="button" data-action="export-csv" title="Download the visible rows as CSV">Export CSV</button>',
+                '      <button class="btn" type="button" data-action="export-copy" title="Copy the visible rows to the clipboard">Copy</button>',
                 '    </div>',
                 '    <div class="hint">Settings apply live. <kbd>Esc</kbd> or <kbd>Ctrl</kbd>+<kbd>/</kbd> to toggle.</div>',
                 '    <div class="credits">by <a href="https://github.com/tyhallcsu/rarbg-enhancer" target="_blank" rel="noopener noreferrer">sharmanhall</a> · <a href="https://github.com/tyhallcsu/rarbg-enhancer" target="_blank" rel="noopener noreferrer">github.com/tyhallcsu/rarbg-enhancer</a></div>',
@@ -4567,6 +4630,53 @@ iframe#GM_config {
             var overlay = root.querySelector(".overlay");
             var panel = root.querySelector(".panel");
 
+            /** Collect the currently visible (not display:none / below-threshold) rows as records. */
+            function collectVisibleRecords() {
+                var out = [];
+                document.querySelectorAll("tr.lista2").forEach(function (row) {
+                    if (row.dataset.rbBelow === "1" || row.style.display === "none") return;
+                    var t = row.querySelector('a[href*="/torrent/"][title], a[title][href*="torrent"]');
+                    if (!t) return;
+                    var tds = row.querySelectorAll("td");
+                    var txt = function (i) { return tds[i] ? tds[i].textContent : ""; };
+                    var ml = row.querySelector('a[href^="magnet:"]');
+                    var dl = row.querySelector('a[href*="download.php"], a[href$=".torrent"]');
+                    out.push({
+                        title: t.getAttribute("title") || t.textContent,
+                        pageUrl: t.href,
+                        magnet: ml ? ml.href : "",
+                        torrent: dl ? dl.href : "",
+                        category: txt(2),
+                        size: txt(4),
+                        seeders: txt(5),
+                        leechers: txt(6),
+                        uploader: txt(7),
+                    });
+                });
+                return out;
+            }
+            /** @param {"json"|"csv"|"copy"} kind */
+            function exportVisible(kind) {
+                var recs = collectVisibleRecords();
+                if (kind === "copy") {
+                    var text = toExportText(recs);
+                    try {
+                        navigator.clipboard.writeText(text);
+                    } catch (e) {}
+                    return text;
+                }
+                var isJson = kind === "json";
+                var body = isJson ? toExportJson(recs) : toExportCsv(recs);
+                var blob = new Blob([body], { type: isJson ? "application/json" : "text/csv" });
+                var a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = "rarbg-visible-results." + kind;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+                return body;
+            }
             // ---- seed initial values from settings -----------------------
             function syncFromSettings() {
                 root.querySelector('[data-key="enabled"]').checked = !!hl.settings.enabled;
@@ -4652,6 +4762,7 @@ iframe#GM_config {
                 close: closePanel,
                 toggle: togglePanel,
                 refreshCounter: refreshCounter,
+                exportVisible: exportVisible,
                 isOpen: function () { return panel.classList.contains("open"); },
                 // Called by page-world click handler with the data-action value.
                 dispatchAction: function (action) {
@@ -4660,6 +4771,8 @@ iframe#GM_config {
                     else if (action === "open-legacy") {
                         closePanel();
                         try { GM_config.open(); } catch (err) {}
+                    } else if (action === "export-json" || action === "export-csv" || action === "export-copy") {
+                        exportVisible(action.slice(7));
                     } else if (action === "reset") {
                         hl.settings.enabled = true;
                         hl.settings.threshold = 100;
