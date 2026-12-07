@@ -538,3 +538,89 @@ test("(s2) auto-load cap: stops after rbhl_autoLoadMax loads, shows count + Load
         await context.close();
     }
 });
+
+// ---------------------------------------------------------- performance (page appends at 1,000+ rows)
+
+/**
+ * Load /perf/ (24 rows a page, 60 pages) with hide-below on, then call loadNextPage() once per
+ * page, waiting for each append to finish (two frames after the 'append' event, so the
+ * observer and highlighter passes are included). Returns per-append times and long tasks.
+ */
+async function perfRun(page, lastPage) {
+    await page.evaluate(() => {
+        window.__perfLong = [];
+        new PerformanceObserver((list) => {
+            for (const e of list.getEntries()) window.__perfLong.push(Math.round(e.duration));
+        }).observe({ type: "longtask" });
+    });
+    const appendMs = {};
+    for (let n = 2; n <= lastPage; n++) {
+        const r = await page.evaluate(
+            () =>
+                new Promise((resolve) => {
+                    const inf = window.__infScroll;
+                    if (!inf) return resolve({ error: "no __infScroll" });
+                    const t0 = performance.now();
+                    const timer = setTimeout(() => resolve({ error: "append timed out" }), 15000);
+                    inf.once("append", () =>
+                        requestAnimationFrame(() =>
+                            requestAnimationFrame(() =>
+                                setTimeout(() => {
+                                    clearTimeout(timer);
+                                    resolve({
+                                        ms: performance.now() - t0,
+                                        rows: document.querySelectorAll(".lista2t > tbody > tr.lista2").length,
+                                    });
+                                }, 0)
+                            )
+                        )
+                    );
+                    inf.loadNextPage();
+                })
+        );
+        assert.ok(!r.error, `page ${n}: ${r.error}`);
+        appendMs[n] = r.ms;
+        await page.waitForTimeout(30);
+    }
+    const longTasks = await page.evaluate(() => window.__perfLong.slice());
+    return { appendMs, longTasks };
+}
+
+test("(p1) perf: 60 pages / 1,440 rows, no long task > 250 ms, late appends <= 2x early appends", async () => {
+    const { page, context, errors } = await open("/perf/", {
+        gmPreset: { rbhl_hideBelow: true, rbhl_threshold: 100, rbhl_autoScrollAssist: false },
+    });
+    try {
+        const { appendMs, longTasks } = await perfRun(page, 60);
+        const state = await page.evaluate(() => ({
+            rows: document.querySelectorAll(".lista2t > tbody > tr.lista2").length,
+            hidden: document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"]').length,
+            hl: document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-hl="1"]').length,
+            thumbs: document.querySelectorAll(".lista2t > tbody > tr.lista2 img.preview-image").length,
+            dlml: document.querySelectorAll(".lista2t > tbody > tr.lista2 a.torrent-ml").length,
+        }));
+        const avg = (ns) => ns.reduce((s, n) => s + appendMs[n], 0) / ns.length;
+        const early = avg([2, 3, 4, 5, 6]);
+        const late = avg([56, 57, 58, 59, 60]);
+        const maxLong = longTasks.length ? Math.max(...longTasks) : 0;
+        const sumLong = longTasks.reduce((s, n) => s + n, 0);
+        const fmt = (n) => n.toFixed(1);
+        console.log(
+            `[perf] rows=${state.rows} hl=${state.hl} hidden=${state.hidden} | append ms: p2-6 avg ${fmt(early)}, ` +
+                `p25 ${fmt(appendMs[25])}, p50 ${fmt(appendMs[50])}, p56-60 avg ${fmt(late)} (x${fmt(late / early)}) | ` +
+                `long tasks: ${longTasks.length}, total ${sumLong} ms, max ${maxLong} ms`
+        );
+        assert.equal(state.rows, 60 * 24);
+        assert.equal(state.thumbs, state.rows, "every row has a thumbnail");
+        assert.equal(state.dlml, state.rows, "every row has an ML link");
+        assert.equal(state.hl + state.hidden, state.rows, "every row is highlighted or hidden at threshold 100");
+        assert.ok(maxLong <= 250, `long task of ${maxLong} ms (all: ${longTasks.join(", ")})`);
+        // the early average is floored at 50 ms: what still grows with the table is the browser's own
+        // table layout/paint after each append (a few ms per 100 rows), which is noise next to a small baseline
+        const base = Math.max(early, 50);
+        assert.ok(late <= 2 * base, `late appends avg ${fmt(late)} ms > 2x early avg ${fmt(early)} ms (floor 50)`);
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});

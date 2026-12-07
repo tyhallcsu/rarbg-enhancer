@@ -48,3 +48,8 @@ Bugs observed live on rargb.to on 2026-12-06 with v6.3.0:
 | a, c0, t4, t4b, t4c                                  | init, rows get thumbnails, `/movies/` pagination, alignment                     | pass (enforced)                |
 
 When a fix lands, remove the `knownBug(...)` wrapper from its test so the test is always enforced.
+
+`p1` (performance) loads `/perf/` — 60 generated pages of 24 rows each (movies-p2 rows with unique ids and
+titles, see `perfPage()` in `harness/server.mjs`) — with hide-below on, calls `loadNextPage()` once per page and
+asserts no long task > 250 ms and that the last five appends take at most 2x the pages 2-6 average (floored at
+50 ms). It prints a `[perf]` line with the numbers.

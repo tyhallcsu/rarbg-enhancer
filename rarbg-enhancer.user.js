@@ -721,8 +721,6 @@ const SearchEngines = {
             '(/html/body/table[3]/tbody/tr/td[2]/div/table/tbody/tr[2]/td/div[contains(., "The link you followed is wrong. Please try again!")])'
         ).length > 0;
 
-    const getTorrentLinks = () => Array.from(document.querySelectorAll("table > tbody > tr.lista2 a[title]"));
-
     var row_others = getElementsByXPath('(//tr[contains(., "Others:")])[last()]').pop();
 
     if (!!document.querySelector("thead.table1head")) {
@@ -1301,6 +1299,7 @@ iframe#GM_config {
 
                         // upon appending a new page
                         infScroll.on("append", function (response, path, items) {
+                            const appendedRows = [];
                             for (const item of Array.from(items || [])) {
                                 if (item === tbodyEls[0]) continue;
                                 // column index of "File" in the NEW page's own header (rows arrive without our extra columns)
@@ -1315,6 +1314,7 @@ iframe#GM_config {
                                 const rows = Array.from(item.querySelectorAll("tr.lista2"));
                                 for (const row of rows) {
                                     tbodyEls[0].appendChild(row);
+                                    appendedRows.push(row);
                                     const cells = Array.from(row.children);
                                     const fileCell = cells[fileIdx] || cells[1];
                                     if (fileCell) {
@@ -1343,13 +1343,13 @@ iframe#GM_config {
 
                             // thumbnails for the new rows (idempotent; the MutationObserver also covers this)
                             try {
-                                appendColumn(tbodyEls[0], "Thumbnails", "Cat.", addThumbnailColumn);
+                                appendColumn(tbodyEls[0], "Thumbnails", "Cat.", addThumbnailColumn, appendedRows);
                             } catch (error) {
                                 console.warn("[infiniteScroll] could not add thumbnails to new rows", error);
                             }
 
-                            // filter the new torrents that just arrived
-                            updateSearch();
+                            // filter the new torrents that just arrived (the older rows already match the query)
+                            updateSearch(appendedRows);
 
                             if (reachedEnd) addEndRow();
                         });
@@ -1497,10 +1497,11 @@ iframe#GM_config {
 
             if (isOnIndexPage) initHoverGallery();
 
-            observeDocument((target) => {
+            // batch = { rows: newly added tr.lista2 rows, roots: added subtrees } (see observeDocument)
+            observeDocument((batch) => {
                 if (isOnIndexPage) {
                     for (const tbodyEl of tbodyEls) {
-                        const newCol = appendColumn(tbodyEl, "Thumbnails", "Cat.", addThumbnailColumn);
+                        const newCol = appendColumn(tbodyEl, "Thumbnails", "Cat.", addThumbnailColumn, batch.rows);
                         if (!newCol.header.querySelector(".decrementImageSizeBtn")) {
                             var decrementImageSizeBtn = createElement(
                                 '<a href="#" style="margin: 2px" class="decrementImageSizeBtn">(-)</a>'
@@ -1520,13 +1521,13 @@ iframe#GM_config {
                     }
                 }
 
-                dealWithTorrents(target);
+                dealWithTorrents(batch.rows, batch.roots);
 
-                // group torrents
-                titleGroups = updateTorrentGroups();
-                for (const [torrentTitle, torrentAnchors] of Object.entries(titleGroups)) {
-                    if (torrentAnchors.length > 1) {
-                        if (GM_config.get("deduplicateTorrents")) {
+                // group torrents (only the groups the new rows joined can have gained a duplicate)
+                const touchedGroups = updateTorrentGroups(batch.rows);
+                if (GM_config.get("deduplicateTorrents")) {
+                    for (const torrentAnchors of touchedGroups) {
+                        if (torrentAnchors.length > 1) {
                             Array.from(torrentAnchors)
                                 .slice(1)
                                 .forEach((el) => el.parentElement.parentElement.remove());
@@ -1534,12 +1535,15 @@ iframe#GM_config {
                     }
                 }
 
-                // remove links for adds that cover the screen
-                for (const x of document.querySelectorAll(
-                    '[style*="2147483647"], a[href*="https://s4yxaqyq95.com/"]'
-                )) {
-                    if (debug) console.debug("removed redirect element:", x);
-                    x.remove();
+                // remove links for adds that cover the screen (they arrive as added nodes)
+                const AD_SEL = '[style*="2147483647"], a[href*="https://s4yxaqyq95.com/"]';
+                for (const root of batch.roots) {
+                    if (!root.isConnected) continue;
+                    const found = root.matches && root.matches(AD_SEL) ? [root] : [];
+                    for (const x of [...found, ...root.querySelectorAll(AD_SEL)]) {
+                        if (debug) console.debug("removed redirect element:", x);
+                        x.remove();
+                    }
                 }
             });
         }
@@ -1821,10 +1825,19 @@ iframe#GM_config {
      *      this way it can be portable and made as a library and use elsewhere
      *      and then you can iterate and hide them later
      */
-    function updateSearch() {
+    /**
+     * Show/hide rows for the search box query.
+     * @param {HTMLTableRowElement[]=} rows - only filter these (newly appended) rows; the other rows
+     *  already reflect the current query. Without an array (e.g. called as a keyup handler) every row is filtered.
+     */
+    function updateSearch(rows) {
         if (!searchBox) throw new Error("Search box not found");
         const query = searchBox.value.trim();
-        const torrents = document.querySelectorAll("table > tbody > tr.lista2 a[title]");
+        const torrents = Array.isArray(rows)
+            ? rows
+                  .filter((row) => row.matches("table > tbody > tr.lista2"))
+                  .flatMap((row) => Array.from(row.querySelectorAll("a[title]")))
+            : document.querySelectorAll("table > tbody > tr.lista2 a[title]");
         const convertedQuery = query
             .replace(/[!$%^&*()_+|~=`{}\[\]:";'<>?,.\/]+/g, ".")
             .trim()
@@ -1885,21 +1898,43 @@ iframe#GM_config {
             }`;
     }
 
+    /**
+     * Calls callback({ rows, roots }) once for the initial document and then once per
+     * MutationObserver batch that added element nodes (never once per mutation record):
+     *   rows  - tr.lista2 rows that are new in this batch (connected, in document order)
+     *   roots - the added element subtrees (connected), for checks that must see every added node
+     * Nodes added while the callback runs are not observed (the observer is disconnected).
+     */
     function observeDocument(callback) {
-        callback(document.body);
+        const TORRENT_ROW = "tr.lista2";
+        callback({ rows: Array.from(document.querySelectorAll(TORRENT_ROW)), roots: [document.body] });
         new MutationObserver(function (mutations, me) {
-            me.disconnect();
-            for (var i = 0; i < mutations.length; i++) {
-                if (mutations[i].addedNodes.length) {
-                    callback(mutations[i].target);
+            const roots = [];
+            const rowSet = new Set();
+            for (const m of mutations) {
+                for (const node of m.addedNodes) {
+                    if (node.nodeType !== 1 || !node.isConnected) continue;
+                    roots.push(node);
+                    if (node.matches(TORRENT_ROW)) rowSet.add(node);
+                    else if (node.firstElementChild) for (const r of node.querySelectorAll(TORRENT_ROW)) rowSet.add(r);
                 }
             }
-            me.observe(document.body, {
-                childList: true,
-                subtree: true,
-                attributes: false,
-                characterData: false,
-            });
+            if (!roots.length) return;
+            const rows = Array.from(rowSet).filter((r) => r.isConnected);
+            if (rows.length > 1) {
+                rows.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+            }
+            me.disconnect();
+            try {
+                callback({ rows, roots });
+            } finally {
+                me.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    attributes: false,
+                    characterData: false,
+                });
+            }
         }).observe(document.body, {
             childList: true,
             subtree: true,
@@ -1911,9 +1946,11 @@ iframe#GM_config {
     /**
      * grouping similar torrents together
      * this is useful when you have 3 torrents of the same movie but different resolutions, there's no need to see it 3 times
-     * @returns {{string: HTMLAnchorElement[]}}
+     * Incremental: only the a[title] links of `rows` are added to the global titleGroups map.
+     * @param {HTMLTableRowElement[]} rows - newly added tr.lista2 rows
+     * @returns {HTMLAnchorElement[][]} the groups the new links joined (pruned of links no longer in the page)
      */
-    function updateTorrentGroups() {
+    function updateTorrentGroups(rows) {
         const FILLER_WORDS = new Set([
             "THE",
             "SD",
@@ -1959,10 +1996,14 @@ iframe#GM_config {
                 .sort() // sort to maximize conflicts (we want the same title with different word orderings to be in the same group)
                 .join(" ");
 
-        const titleToLinkEntries = getTorrentLinks().map((a) => [
-            (a.cleanTitle = a.cleanTitle || extractCleanTitle(a)),
-            a,
-        ]);
+        const titleToLinkEntries = rows
+            .filter((row) => row.matches("table > tbody > tr.lista2"))
+            .flatMap((row) => Array.from(row.querySelectorAll("a[title]")))
+            .filter((a) => !a.rbGrouped)
+            .map((a) => {
+                a.rbGrouped = true;
+                return [(a.cleanTitle = a.cleanTitle || extractCleanTitle(a)), a];
+            });
         /*
          * looks like:
          *
@@ -1977,10 +2018,22 @@ iframe#GM_config {
          * {key: value}  {title: array of links that belong to that same title}
          * @typedef {string: Element[]}
          */
-        titleGroups = fromEntriesMultivalue(
-            titleToLinkEntries //.concat(Object.entries(titleGroups))
-            // .map( ([k, v]) => [k, Array.from(new Set(v))] ) // remove duplicate links
-        );
+        const touched = new Set();
+        for (const [title, a] of titleToLinkEntries) {
+            if (!Object.prototype.hasOwnProperty.call(titleGroups, title)) titleGroups[title] = [];
+            titleGroups[title].push(a);
+            touched.add(title);
+        }
+        const touchedGroups = [];
+        for (const title of touched) {
+            // links whose rows were removed (dedupe, blocked categories) leave their group
+            const group = titleGroups[title].filter((a) => a.isConnected);
+            if (group.length > 1) {
+                group.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+            }
+            titleGroups[title] = group;
+            touchedGroups.push(group);
+        }
         /*
          * looks something like:
          *
@@ -1991,20 +2044,28 @@ iframe#GM_config {
          * ION10 NAMASTE S04 WEBRIP YOGA: [a.modded]
          */
 
-        return titleGroups;
+        return touchedGroups;
     }
 
-    function dealWithTorrents(node) {
-        for (const torrentLink of node.querySelectorAll('tr.lista2 > td > a[title][href^="/torrent/"]:not(.modded)')) {
+    /**
+     * @param {HTMLTableRowElement[]} rows - newly added tr.lista2 rows
+     * @param {Element[]} roots - added subtrees (blocked-category rows / menu links are looked up in these)
+     */
+    function dealWithTorrents(rows, roots) {
+        const LINK_SEL = 'tr.lista2 > td > a[title][href^="/torrent/"]:not(.modded)';
+        const links = rows.flatMap((row) => Array.from(row.querySelectorAll(":scope > td > a[title]"))).filter((a) =>
+            a.matches(LINK_SEL)
+        );
+        // read every header once per batch (no layout reads inside the per-row write loop)
+        const addedIdx = links.length && !isOnTop10page ? tbodyEls.map((tbodyEl) => getColumnIndex(tbodyEl, "Added")) : [];
+        for (const torrentLink of links) {
             const row = torrentLink.closest("tr");
 
             // = adding relative time to columns
-            for (const tbodyEl of tbodyEls) {
+            for (let t = 0; t < tbodyEls.length; t++) {
                 if (!isOnTop10page)
                     (function changeDateToRelativeTime() {
-                        var column_Added = row.querySelector(
-                            "td:nth-child(" + (getColumnIndex(tbodyEl, "Added") + 1) + ")"
-                        );
+                        var column_Added = row.querySelector("td:nth-child(" + (addedIdx[t] + 1) + ")");
 
                         const diffInMinutes = (Date.now() - Date.parse(column_Added.innerHTML)) / (1000 * 60);
 
@@ -2038,8 +2099,17 @@ iframe#GM_config {
         if (GM_config.get("block Music")) blockCatlist.push("/torrents.php?category=2;23;24;25;26");
         if (GM_config.get("block Software")) blockCatlist.push("/torrents.php?category=2;33;34;43");
         var selectorMenu = blockCatlist.map((c) => `tr > td > a.anal[href$="${c}"]`).join(", ");
+        const inRoots = (selector) => {
+            const out = [];
+            for (const root of roots) {
+                if (!root.isConnected) continue;
+                if (root.matches(selector)) out.push(root);
+                out.push(...root.querySelectorAll(selector));
+            }
+            return out;
+        };
         try {
-            document.querySelectorAll(selectorMenu).forEach((a) => a.closest("tr").remove());
+            if (selectorMenu) inRoots(selectorMenu).forEach((a) => a.closest("tr") && a.closest("tr").remove());
         } catch (e) {}
 
         var blocklist = [];
@@ -2051,7 +2121,7 @@ iframe#GM_config {
         if (GM_config.get("block Software")) blocklist = blocklist.concat(catCodeMap["Software"]);
         var selector = blocklist.map((c) => `img[src$="/static/20/images/categories/cat_new${c}.gif"]`).join(", ");
         try {
-            document.querySelectorAll(selector).forEach((img) => img.closest("tr").remove());
+            if (selector) inRoots(selector).forEach((img) => img.closest("tr") && img.closest("tr").remove());
         } catch (e) {}
     }
 
@@ -2979,6 +3049,30 @@ iframe#GM_config {
         if (suppress) hoverState.suppressed = true;
     }
 
+    /**
+     * Same result as tbody.querySelector('table.lista2t a[href^="/torrents.php?category="]') (the first
+     * category link in the table), but rows are only ever searched once: rows are appended at the end,
+     * so an earlier match stays the first one, and a miss only needs the rows added since.
+     */
+    const categoryAnchorCache = new WeakMap();
+    function firstCategoryAnchor(tbody) {
+        const CATEGORY_SEL = 'table.lista2t a[href^="/torrents.php?category="]';
+        let c = categoryAnchorCache.get(tbody);
+        if (c && c.anchor && c.anchor.isConnected && tbody.contains(c.anchor)) return c.anchor;
+        // nothing cached, the cached link is gone, or the last searched row left the table: start over
+        if (!c || c.anchor || (c.lastRow && c.lastRow.parentElement !== tbody)) c = { anchor: null, lastRow: null };
+        categoryAnchorCache.set(tbody, c);
+        for (let row = c.lastRow ? c.lastRow.nextElementSibling : tbody.firstElementChild; row; row = row.nextElementSibling) {
+            c.lastRow = row;
+            const found = row.matches(CATEGORY_SEL) ? row : row.querySelector(CATEGORY_SEL);
+            if (found) {
+                c.anchor = found;
+                return found;
+            }
+        }
+        return null;
+    }
+
     function addImageSearchAnchor(torrentAnchor) {
         const searchTd = document.createElement("td"),
             searchLink = document.createElement("a");
@@ -2994,9 +3088,7 @@ iframe#GM_config {
          * @return {string} the category of the torrent (Movies, XXX, TV Shows, Games, Music, Software, Non XXX)
          */
         function getCategory(torrentAnchor) {
-            const anchor = torrentAnchor.parentElement.parentElement.parentElement.querySelector(
-                'table.lista2t a[href^="/torrents.php?category="]'
-            );
+            const anchor = firstCategoryAnchor(torrentAnchor.parentElement.parentElement.parentElement);
             /*
              *  extracting the code of the category from the url.
              *  example:
@@ -3228,9 +3320,15 @@ iframe#GM_config {
      * @returns {number} the index of the column given the column header text
      */
     function getColumnIndex(tbodyEl, headerTitle) {
-        var headerTitles = Array.from(tbodyEl.querySelectorAll("tr:nth-child(1) > td")).map((el) =>
-            el.innerText.trim()
-        );
+        // textContent (whitespace-collapsed) instead of innerText: innerText forces a layout of the
+        // whole page, and this runs right after rows were appended
+        // the tbody's own first row; the descendant query (which walks every row) only as a fallback
+        // (walked directly: a ":scope > tr" selector still visits every cell of the table)
+        const firstRow = tbodyEl.firstElementChild;
+        let headerCells =
+            firstRow && firstRow.tagName === "TR" ? Array.from(firstRow.children).filter((td) => td.tagName === "TD") : [];
+        if (!headerCells.length) headerCells = tbodyEl.querySelectorAll("tr:nth-child(1) > td");
+        var headerTitles = Array.from(headerCells).map(layoutFreeText);
         if (!headerTitles) {
             console.warn("did not find header titles");
             headerTitles = ["Cat.", "Thumbnails", "File", "ML DL", "Added", "Size", "S.", "L.", "", "Uploader"];
@@ -3247,8 +3345,31 @@ iframe#GM_config {
                 headerTitles
             );
             const allHeaders = tbodyEl.querySelectorAll("tr > td.header6");
-            return [].map.call(allHeaders, (header) => header.innerText).indexOf(headerTitle);
+            return [].map.call(allHeaders, layoutFreeText).indexOf(headerTitle);
         }
+    }
+
+    /**
+     * An element's text without forcing layout (innerText does, which costs a whole-page layout per
+     * call right after rows were appended): textContent with <br> as a line break, whitespace collapsed.
+     */
+    function layoutFreeText(td) {
+        let text = "";
+        const walk = (node) => {
+            for (let n = node.firstChild; n; n = n.nextSibling) {
+                if (n.nodeType === 3) text += n.data;
+                else if (n.nodeType === 1) {
+                    if (n.tagName === "BR") text += "\n";
+                    else if (!/^(SCRIPT|STYLE)$/.test(n.tagName)) walk(n);
+                }
+            }
+        };
+        walk(td);
+        return text
+            .split("\n")
+            .map((line) => line.replace(/\s+/g, " ").trim())
+            .join("\n")
+            .trim();
     }
 
     /**
@@ -3259,9 +3380,11 @@ iframe#GM_config {
      *  or a string of one of the other headers (search will be performed automatically)
      *      So for example, appendColumnGeneral("Between 0 and 1", 1) would come between the first and second columns
      * @param {Function} callback - paremeters: callback(newCell, anchor, row). will be called on the added cells, will not be called on cells that already exist.
+     * @param {HTMLTableRowElement[]=} onlyRows - if given, only these rows (those inside tbodyEl) get the cell;
+     *  the cost is then independent of how many rows the table already has
      * @returns {HTMLTableDataCellElement[]} - returns the added elements (excluding the header, and excluding)
      */
-    function appendColumn(tbodyEl, title, colIndex = 2, callback = (cell, anchor, row) => true) {
+    function appendColumn(tbodyEl, title, colIndex = 2, callback = (cell, anchor, row) => true, onlyRows) {
         if (typeof colIndex === "string") {
             colIndex = getColumnIndex(tbodyEl, colIndex);
         }
@@ -3287,13 +3410,24 @@ iframe#GM_config {
             return cell;
         }
 
-        // the initial column, after of which the extra column will be appended
-        // let tbodySelector = ".lista2t > tbody";
-        const oldColumnEntries = tbodyEl.querySelectorAll("tr > td:nth-child(" + (colIndex + 1) + ")");
-
         // header: the first cell (the header cell) of the new column
         var header;
         header = tbodyEl.querySelector("#" + sanitizedTitle + "-head");
+
+        // the initial column, after of which the extra column will be appended
+        // let tbodySelector = ".lista2t > tbody";
+        // incremental (header already there): td:nth-child(colIndex + 1) of each given row only.
+        // The leading null stands in for the header row's cell, which slice(1) below skips.
+        const incremental = !!(onlyRows && header);
+        const oldColumnEntries = incremental
+            ? [null].concat(
+                  onlyRows
+                      .filter((row) => row.isConnected && tbodyEl.contains(row))
+                      .map((row) => row.children[colIndex])
+                      .filter((td) => td && td.tagName === "TD")
+              )
+            : tbodyEl.querySelectorAll("tr > td:nth-child(" + (colIndex + 1) + ")");
+
         // if this column has already been added
         if (!header) {
             header = document.createElement("td");
@@ -3386,7 +3520,7 @@ iframe#GM_config {
             ? anchorOuterHTML.match(/over\/(.*)\.jpg\\/)[1]
             : undefined;
 
-        const title = anchor.innerText;
+        const title = layoutFreeText(anchor);
 
         const magnetUriStr = `magnet:?xt=urn:btih:${hash}&dn=${title}&tr=${trackers}`;
 
@@ -3405,7 +3539,7 @@ iframe#GM_config {
 
     function extractTorrentDL(anchor) {
         return `${anchor.href.replace("torrent/", "download.php?id=")}&f=${encodeURI(
-            anchor.innerText
+            layoutFreeText(anchor)
         )}-[rarbg.to].torrent&tpageurl=${encodeURIComponent(anchor.href.trim())}`;
     }
 
@@ -3681,13 +3815,15 @@ iframe#GM_config {
             // Two rules: one paints highlighted rows, one hides below-threshold rows.
             // We intentionally use [data-rb-*] attributes so we don't fight inline
             // styles set elsewhere in the enhancer.
-            el.textContent =
+            var css =
                 // Use background-color (not the `background` shorthand) so we don't
                 // clobber any inherited row striping or gradient image. (#6)
                 // Colour is computed per row (getHighlightColor) and set inline on the <tr>.
                 'tr.lista2[data-rb-hl="1"] > td { background-color: inherit !important; color: inherit !important; }\n' +
                 'tr.lista2[data-rb-hl="1"] > td a { color: inherit !important; }\n' +
                 'tr.lista2[data-rb-below="1"] { display: none !important; }';
+            // rewriting an unchanged stylesheet still restyles the whole page
+            if (el.textContent !== css) el.textContent = css;
         }
 
         // ---- v5 column detection, cached (#4) --------------------------------
@@ -3734,6 +3870,49 @@ iframe#GM_config {
         var OWNED_ATTR = "data-rb-owned";
         var INLINE_BG_ATTR = "data-rb-inline-bg";
         var passQueued = false;
+        // Incremental passes: rows added since the last pass are highlighted on their own, using
+        // what the last full pass computed (column, settings, max seeders). Anything that could
+        // change already-tagged rows (settings, header/column, a new or removed max with a tiered
+        // palette) falls back to a full pass.
+        var pendingRows = [];
+        var needFullPass = true;
+        var last = null; // { key, col, max, maxRow } from the last full pass
+        function settingsSnapshot() {
+            var o = {
+                enabled: settings.enabled,
+                threshold: settings.threshold,
+                hideBelow: settings.hideBelow,
+                color: settings.color,
+                palette: settings.palette,
+            };
+            o.key = [o.enabled, o.threshold, o.hideBelow, o.color, o.palette].join("|");
+            return o;
+        }
+        function rowSeeders(row, col) {
+            var c = row.cells[col];
+            return c ? parseInt(c.textContent.trim(), 10) : NaN;
+        }
+        // returns 1 if highlighted, -1 if hidden, 0 if untouched
+        function tagRow(row, col, s, maxSeeders) {
+            var cell = row.cells[col];
+            if (!cell) return 0;
+            var n = parseInt(cell.textContent.trim(), 10);
+            var meets = !isNaN(n) && n >= s.threshold;
+            if (meets) {
+                row.setAttribute(OWNED_ATTR, "1");
+                row.setAttribute("data-rb-hl", "1");
+                var rc = getHighlightColor(n, s.threshold, maxSeeders, s.color, s.palette);
+                row.style.backgroundColor = rc.bg;
+                row.style.color = rc.fg;
+                row.setAttribute(INLINE_BG_ATTR, "1");
+                return 1;
+            } else if (s.hideBelow) {
+                row.setAttribute(OWNED_ATTR, "1");
+                row.setAttribute("data-rb-below", "1");
+                return -1;
+            }
+            return 0;
+        }
         function clearStaleHighlights() {
             var owned = document.querySelectorAll("tr[" + OWNED_ATTR + "]");
             owned.forEach(function (r) {
@@ -3751,6 +3930,9 @@ iframe#GM_config {
         }
         function highlightTorrents() {
             passQueued = false;
+            needFullPass = false;
+            pendingRows = [];
+            last = null;
             ensureStyle();
 
             // (#7) Make every pass idempotent: undo everything the previous pass
@@ -3773,41 +3955,77 @@ iframe#GM_config {
                 return;
             }
 
-            var threshold = settings.threshold;
-            var hideBelow = settings.hideBelow;
+            var s = settingsSnapshot();
             var hl = 0;
             var hidden = 0;
-            var maxSeeders = threshold;
+            var maxSeeders = s.threshold;
+            var maxRow = null;
             rows.forEach(function (r) {
-                var c = r.cells[col], v = c ? parseInt(c.textContent.trim(), 10) : NaN;
-                if (v > maxSeeders) maxSeeders = v;
+                var v = rowSeeders(r, col);
+                if (v > maxSeeders) {
+                    maxSeeders = v;
+                    maxRow = r;
+                }
             });
 
             rows.forEach(function (row) {
-                var cell = row.cells[col];
-                if (!cell) return;
-                var n = parseInt(cell.textContent.trim(), 10);
-                var meets = !isNaN(n) && n >= threshold;
-                if (meets) {
-                    row.setAttribute(OWNED_ATTR, "1");
-                    row.setAttribute("data-rb-hl", "1");
-                    var rc = getHighlightColor(n, threshold, maxSeeders, settings.color, settings.palette);
-                    row.style.backgroundColor = rc.bg;
-                    row.style.color = rc.fg;
-                    row.setAttribute(INLINE_BG_ATTR, "1");
-                    hl++;
-                } else if (hideBelow) {
-                    row.setAttribute(OWNED_ATTR, "1");
-                    row.setAttribute("data-rb-below", "1");
-                    hidden++;
-                }
+                var t = tagRow(row, col, s, maxSeeders);
+                if (t > 0) hl++;
+                else if (t < 0) hidden++;
             });
+            last = { key: s.key, col: col, td: cachedSeederTd, max: maxSeeders, maxRow: maxRow };
 
             if (DEBUG) console.log("[RBHighlighter]", hl, "highlighted /", hidden, "hidden /", rows.length, "rows");
 
             // After every pass, check whether we've filtered enough rows that
             // InfiniteScroll has nothing to scroll into. If so, kick it.
             ensureScrollable();
+        }
+
+        // Highlight only `rows` (just added). Falls back to a full pass whenever the result could
+        // differ from what a full pass would produce for the already-tagged rows.
+        function highlightNewRows(rows) {
+            passQueued = false;
+            pendingRows = [];
+            ensureStyle();
+            if (!settings.enabled) return; // a full pass leaves rows untagged too
+            var s = settingsSnapshot();
+            var col = findSeederColumnIndex();
+            if (!last || last.key !== s.key || last.col !== col || last.td !== cachedSeederTd) return highlightTorrents();
+            rows = rows.filter(function (r) {
+                return r.isConnected && r.matches(".lista2t > tbody > tr.lista2");
+            });
+            if (!rows.length) return;
+            var maxSeeders = last.max;
+            var maxRow = last.maxRow;
+            for (var i = 0; i < rows.length; i++) {
+                var v = rowSeeders(rows[i], col);
+                if (v > maxSeeders) {
+                    maxSeeders = v;
+                    maxRow = rows[i];
+                }
+            }
+            if (s.palette !== "single") {
+                // tiers are relative to the page's max: a new max (or the old max row gone) recolours every row
+                if (maxSeeders !== last.max || (last.maxRow && !last.maxRow.isConnected)) return highlightTorrents();
+            } else {
+                last.max = maxSeeders;
+                last.maxRow = maxRow;
+            }
+            var hl = 0;
+            var hidden = 0;
+            for (var j = 0; j < rows.length; j++) {
+                var t = tagRow(rows[j], col, s, last.max);
+                if (t > 0) hl++;
+                else if (t < 0) hidden++;
+            }
+            if (DEBUG) console.log("[RBHighlighter] +", hl, "highlighted / +", hidden, "hidden / +", rows.length, "rows");
+            ensureScrollable();
+        }
+
+        function runPass() {
+            if (needFullPass || !last) highlightTorrents();
+            else highlightNewRows(pendingRows);
         }
 
         // ---- auto-scroll assist ---------------------------------------------
@@ -3985,19 +4203,23 @@ iframe#GM_config {
         window.addEventListener("rb:infscroll-ready", function () { scheduleEnsure(0); });
         window.addEventListener("resize", function () { scheduleEnsure(200); });
 
-        function schedulePass() {
+        // newRows: rows to add to the next (incremental) pass; no argument = full pass
+        function schedulePass(newRows) {
+            if (newRows) pendingRows.push.apply(pendingRows, newRows);
+            else needFullPass = true;
             if (passQueued) return;
             passQueued = true;
             // Coalesce mutation bursts (infinite scroll appends ~25 rows in one
             // tick) into a single pass on the next animation frame.
             if (typeof window.requestAnimationFrame === "function") {
-                window.requestAnimationFrame(highlightTorrents);
+                window.requestAnimationFrame(runPass);
             } else {
-                setTimeout(highlightTorrents, 100);
+                setTimeout(runPass, 100);
             }
         }
 
         // ---- single MutationObserver (#4) -----------------------------------
+        // Added rows go to an incremental pass (highlightNewRows); see "Incremental passes" above.
         // Replaces the v5-era setInterval polling. One observer on document.body
         // (childList + subtree) re-runs the pass only when tr.lista2 rows are
         // added (infinite-scroll appends, SPA page swaps, late table render).
@@ -4008,14 +4230,19 @@ iframe#GM_config {
             if (node.matches && node.matches("tr.lista2")) return true;
             return !!(node.querySelector && node.querySelector("tr.lista2"));
         }
-        function mutationsAddRows(mutations) {
+        // the tr.lista2 rows added by these mutations
+        function addedRows(mutations) {
+            var out = [];
             for (var i = 0; i < mutations.length; i++) {
                 var added = mutations[i].addedNodes;
                 for (var j = 0; j < added.length; j++) {
-                    if (nodeHasTorrentRow(added[j])) return true;
+                    var node = added[j];
+                    if (!nodeHasTorrentRow(node)) continue;
+                    if (node.matches("tr.lista2")) out.push(node);
+                    else out.push.apply(out, node.querySelectorAll("tr.lista2"));
                 }
             }
-            return false;
+            return out;
         }
         function nodeHasSeederHeader(node) {
             if (!node || node.nodeType !== 1) return false;
@@ -4042,8 +4269,11 @@ iframe#GM_config {
             if (observer || !document.body) return !!observer;
             observer = new MutationObserver(function (mutations) {
                 var headerChanged = mutationsTouchHeader(mutations);
+                // header markup came or went (every infinite-scroll append brings, then drops, a
+                // header row): re-find the column; the pass goes full only if it really moved
                 if (headerChanged) invalidateSeederColumn();
-                if (headerChanged || mutationsAddRows(mutations)) schedulePass();
+                var rows = addedRows(mutations);
+                if (headerChanged || rows.length) schedulePass(rows);
             });
             observer.observe(document.body, { childList: true, subtree: true });
             return true;
@@ -4828,18 +5058,6 @@ function reverseMapping(o) {
         }
     }
     return r;
-}
-
-/**
- * same as Object.fromEntries(), but support multiple values in case of key collision.
- * resolution: concat conflicts in an array
- * @param {*} entries
- * @returns
- */
-function fromEntriesMultivalue(entries) {
-    const o = {};
-    entries.forEach(([k, v]) => (o[k] = (o[k] || []).concat(v)));
-    return o;
 }
 
 /**
