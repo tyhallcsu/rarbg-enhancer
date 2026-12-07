@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.4.1] — 2026-12-06
+
+### Fixed
+
+- With "Hide rows below threshold" on, pages where filtering left nothing to scroll stayed stuck on page 1 (observed live on rargb.to: 24 of 25 rows hidden, no further pages ever loaded). The auto-scroll assist now re-checks after infinite scroll starts, after each page, and on resize, and shows a "Load more" status with the hidden-row count when its safety cap is reached.
+
+### Verified
+
+- Hover-scrub segment bar verified live on rargb.to (2026-12-06).
+
 ## [6.4.0] — 2026-12-06
 
 ### Added

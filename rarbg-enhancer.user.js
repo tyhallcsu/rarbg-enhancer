@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RARBG Enhancer + Highlighter (Merged)
 // @namespace    https://github.com/tyhallcsu/rarbg-enhancer
-// @version      6.4.0
+// @version      6.4.1
 // @description  Fork of RARBG Enhancer 6 merged with the v5 Dynamic Column Highlighting script. Auto-solve CAPTCHA, infinite scroll, magnet shortcuts, thumbnails, image search links, plus seeder-based row highlighting, hide-below-threshold, and a floating modal settings panel.
 // @author       tyhallcsu
 // @contributor  Faris Hijazi (original author)
