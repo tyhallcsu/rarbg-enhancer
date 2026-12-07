@@ -15,6 +15,9 @@
 //                               NONE_ID -> detail page with every descrimg removed;
 //                               BROKEN_IMG_ID -> detail-screens whose descrimg src 404s
 //   /static/img/16x16/download.png -> 4x6 PNG (same-origin download icon exists on the real site)
+//   /perf/, /perf/N/ (N <= PERF_LAST_PAGE) -> perfPage(N): movies-p2 rows x3 (24 rows) with unique
+//                               torrent ids + titles per page, a seeders sort link on "S.", and a
+//                               pager pointing at /perf/N+1/ (none on the last page)
 //   anything else            -> 404
 // Every request is recorded in server.requests (path + search).
 import http from "node:http";
@@ -41,6 +44,35 @@ function moviesLastPage() {
             '<div id="pager_links">Pages: <a href="/movies/2/">&lt;&lt;</a> <a href="/movies/1/">1</a><a href="/movies/2/">2</a><b>3</b></div>'
         )
         .replace(/href="\/torrent\/([^"]*?)-(\d+)\.html"/g, 'href="/torrent/$1-p3-9$2.html"');
+}
+
+/** last page of the /perf/ series (performance harness) */
+export const PERF_LAST_PAGE = 60;
+/** rows per /perf/ page (movies-p2's 8 rows, three copies) */
+export const PERF_ROWS_PER_PAGE = 24;
+
+/**
+ * /perf/N/: movies-p2's rows three times over, each copy with its own torrent ids and a unique
+ * title token (so neither the dedupe grouping nor the thumbnail cache collapses them), the
+ * "S." header turned into a seeders sort link (the highlighter's column anchor), and a pager
+ * that only links to N+1.
+ */
+function perfPage(n) {
+    const html = read("rargb-movies-p2.html");
+    const start = html.indexOf('<tr class="lista2">');
+    const end = html.lastIndexOf("</tr>", html.indexOf("</table>", start)) + "</tr>".length;
+    const rows = html.slice(start, end);
+    let body = "";
+    for (let copy = 0; copy < PERF_ROWS_PER_PAGE / 8; copy++) {
+        const tag = `PERF${n}X${copy}`;
+        body += rows
+            .replace(/href="\/torrent\/([^"]*?)-(\d+)\.html"/g, `href="/torrent/$1-${n}0${copy}$2.html"`)
+            .replace(/(<a href="\/torrent\/[^"]*" title=")([^"]*)(">)([^<]*)(<\/a>)/g, `$1$2 ${tag}$3$4 ${tag}$5`);
+    }
+    const next = n < PERF_LAST_PAGE ? ` <a href="/perf/${n + 1}/">${n + 1}</a>` : "";
+    return (html.slice(0, start) + body + html.slice(end))
+        .replace(/<div id="pager_links">[\s\S]*?<\/div>/g, `<div id="pager_links">Pages: <b>${n}</b>${next}</div>`)
+        .replace(/(<a class="anal tdlinkfull3" href=")(">S\.<\/a>)/, "$1/perf/?order=seeders&amp;by=DESC$2");
 }
 
 function detailPage(id) {
@@ -72,6 +104,9 @@ function route(pathname) {
                 pager.replace(/\/movies\//g, "/tv/")
             );
     }
+    if (pathname === "/perf/") return perfPage(1);
+    const perf = /^\/perf\/(\d+)\/$/.exec(pathname);
+    if (perf && Number(perf[1]) >= 1 && Number(perf[1]) <= PERF_LAST_PAGE) return perfPage(Number(perf[1]));
     if (/^\/tv\/\d+\/$/.test(pathname)) return read("rargb-torrents-php-p2-broken.html");
     const torrent = /^\/torrent\/[^/]*?(\d+)\.html$/.exec(pathname);
     if (torrent) return detailPage(torrent[1]);
