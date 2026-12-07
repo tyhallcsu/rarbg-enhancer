@@ -3697,8 +3697,10 @@ iframe#GM_config {
             t = document.createElement("div");
             t.id = "rarbg-magnet-toast";
             t.setAttribute("role", "status");
+            // z-index one below 2147483647: the ad remover (AD_SEL) deletes any inline
+            // style containing that value, which would eat this toast instantly.
             t.style.cssText =
-                "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:6px;color:#fff;font:13px sans-serif;pointer-events:none;";
+                "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483646;padding:8px 14px;border-radius:6px;color:#fff;font:13px sans-serif;pointer-events:none;";
             document.body.appendChild(t);
         }
         t.style.background = ok ? "#2e7d32" : "#c62828";
@@ -5905,50 +5907,12 @@ iframe#GM_config {
                 ".legend[hidden] { display:none; }",
                 ".legend .item { display:flex; align-items:center; gap:8px; font-size:12px; color:#ccc; }",
                 ".legend .sw { width:34px; height:16px; border-radius:3px; border:1px solid #333; flex:0 0 auto; }",
-                // Theme: the panel is dark by default (dark mode); light-scheme users get a
-                // light palette. Pure CSS, scoped to this shadow root, no page selectors.
-                ":host { color-scheme: dark; }",
-                "@media (prefers-color-scheme: light) {",
-                "  :host { color-scheme: light; }",
-                "  .overlay { background:rgba(0,0,0,0.35); }",
-                "  .panel { background:#fafafa; color:#1f1f1f; border-color:#d0d0d0;",
-                "    box-shadow:0 20px 60px rgba(0,0,0,0.25), 0 0 0 1px rgba(0,0,0,0.04) inset; }",
-                "  .header { border-bottom-color:#e0e0e0; background:linear-gradient(180deg,#fff,#f3f3f3); }",
-                "  .header h2 { color:#111; }",
-                "  .header .badge { color:#1b5e20; background:rgba(46,125,50,0.12); }",
-                "  .close-btn { color:#555; }",
-                "  .close-btn:hover { background:rgba(0,0,0,0.08); color:#000; }",
-                "  .body::-webkit-scrollbar-thumb { background:#c4c4c4; }",
-                "  .body::-webkit-scrollbar-thumb:hover { background:#a8a8a8; }",
-                "  .section-title { color:#1e6a85; }",
-                "  .row { border-bottom-color:#e6e6e6; }",
-                "  .row > label:not(.switch) { color:#222; }",
-                "  .row > label:not(.switch) .sub { color:#595959; }",
-                "  input[type=number] { background:#fff; color:#111; border-color:#bdbdbd; }",
-                "  input[type=number]:focus { border-color:#2e7d32; box-shadow:0 0 0 3px rgba(46,125,50,0.22); }",
-                "  input[type=color] { background:#fff; border-color:#bdbdbd; }",
-                "  .switch .slider { background:#b5b5b5; }",
-                "  .switch .slider::before { box-shadow:0 1px 3px rgba(0,0,0,0.3); }",
-                "  .footer { border-top-color:#e0e0e0; background:#f0f0f0; }",
-                "  .btn { background:#e8e8e8; color:#1f1f1f; border-color:#c4c4c4; }",
-                "  .btn:hover { background:#dcdcdc; border-color:#aaa; }",
-                "  .btn.primary { background:#2e7d32; border-color:#2e7d32; color:#fff; }",
-                "  .btn.primary:hover { background:#388e3c; }",
-                "  .hint { color:#595959; }",
-                "  .hint kbd { background:#eee; border-color:#c4c4c4; color:#222; }",
-                "  .credits { color:#6b6b6b; }",
-                "  .credits a { color:#1e6a85; }",
-                "  .credits a:hover { color:#1b5e20; }",
-                "  .counter { color:#595959; }",
-                "  .counter .pill { background:#eee; border-color:#d0d0d0; }",
-                "  .counter .pill .num { color:#1b5e20; }",
-                "  .counter .pill.warn .num { color:#b26a00; }",
-                "  .legend-btn { background:#e8e8e8; color:#1f1f1f; border-color:#c4c4c4; }",
-                "  .legend-btn:hover, .legend-btn:focus-visible { border-color:#2e7d32; color:#1b5e20; }",
-                "  .legend .item { color:#222; }",
-                "  .fcats label { color:#222; }",
-                "  input[type=text] { background:#fff; color:#111; border-color:#bdbdbd; }",
-                "  .legend .sw { border-color:#bdbdbd; }",
+                // Theme (#15): the panel palette is dark in every scheme, exactly as before,
+                // so light mode stays unchanged. Dark-scheme users additionally get dark
+                // native widgets (scrollbars, number spinners, colour picker) inside the
+                // shadow root. Pure CSS, scoped to this shadow root, no page selectors.
+                "@media (prefers-color-scheme: dark) {",
+                "  :host { color-scheme: dark; }",
                 "}",
                 // Reduced motion
                 "@media (prefers-reduced-motion: reduce) {",
