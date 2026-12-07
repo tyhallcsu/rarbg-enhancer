@@ -4827,15 +4827,19 @@ iframe#GM_config {
             return "";
         }
         // location.pathname / location.search of a LISTING page -> category id, else "".
-        // /movies/, /movies/3/, /apps/?search=x -> by path; /torrents.php and /search/ -> by the
+        // /movies/, /movies/3/, /movies/hevc+x265/2/, /apps/?search=x -> by path; /torrents.php and /search/ -> by the
         // category / category[] params, only when every given category resolves to the same one.
         function catPageCategory(pathname, search) {
             var parts = String(pathname == null ? "" : pathname).split("/").filter(Boolean);
             var seg = (parts[0] || "").toLowerCase();
             var byPath = /^[a-z]+$/.test(seg) ? catPresetCat(seg) : "";
             if (byPath) {
+                // /<cat>/, /<cat>/N/, /<cat>/<sub>/, /<cat>/<sub>/N/: a subcategory listing such as
+                // /movies/hevc+x265/ or /tv/hd/ (the link on every row's category icon) lists only <cat>.
                 var rest = parts.slice(1);
-                return rest.length === 0 || (rest.length === 1 && /^\d{1,5}$/.test(rest[0])) ? byPath : "";
+                if (rest.length && /^\d{1,5}$/.test(rest[rest.length - 1])) rest = rest.slice(0, -1);
+                if (rest.length === 0) return byPath;
+                return rest.length === 1 && !/^\d+$/.test(rest[0]) && /^[a-z0-9][a-z0-9+%._-]{0,63}$/i.test(rest[0]) ? byPath : "";
             }
             if (seg !== "torrents.php" && seg !== "search" && seg !== "search.php") return "";
             var q = String(search == null ? "" : search).replace(/^\?/, "");

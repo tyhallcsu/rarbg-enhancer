@@ -76,12 +76,16 @@ test("catPageCategory: rargb.to listing paths (page 1, page N, with a search que
         ["/other/", "", "other"],
         ["/documentaries/", "", "other"],
         ["/MOVIES/", "", "movies"],
+        ["/movies/hevc+x265/", "", "movies"],
+        ["/movies/hevc%2Bx265/3/", "", "movies"],
+        ["/tv/hd/", "", "tv"],
+        ["/games/pc-game/", "", "games"],
     ];
     for (const [p, q, want] of cases) assert.equal(catPageCategory(p, q), want, `${p}${q}`);
 });
 
 test("catPageCategory: non-listing pages and unknown paths are not categories", () => {
-    for (const p of ["/", "", "/torrents/2/", "/torrent/some-movie-123.html", "/catalog/", "/nonxxx/", "/movies/x/", "/movies/2/3/", "/top100.php"])
+    for (const p of ["/", "", "/torrents/2/", "/torrent/some-movie-123.html", "/catalog/", "/nonxxx/", "/movies/hd/x/", "/movies/2/3/", "/movies/2/hd/", "/movies/hd/2/3/", "/top100.php"])
         assert.equal(catPageCategory(p, ""), "", p);
     assert.equal(catPageCategory(null, null), "");
     assert.equal(catPageCategory(undefined, undefined), "");
