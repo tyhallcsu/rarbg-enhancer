@@ -1142,6 +1142,16 @@ iframe#GM_config {
                 for (const tbodyEl of tbodyEls) {
                     const mldlCol = appendColumn(tbodyEl, "ML DL<br>Download all", "File", addDlAndMl);
                     mldlCol.header.addEventListener("click", downloadAllTorrents);
+                    const bulk = createElement(
+                        '<a class="torrent-mc-all" href="javascript:void(0);" title="Copy all visible magnets" style="cursor:pointer;text-decoration:none">&#128203; Copy all</a>'
+                    );
+                    bulk.addEventListener("click", (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        copyAllVisibleMagnets();
+                    });
+                    mldlCol.header.appendChild(document.createElement("br"));
+                    mldlCol.header.appendChild(bulk);
                 }
 
                 if (GM_config.get("infiniteScrolling") && !isOnTop10page) {
@@ -2461,6 +2471,29 @@ iframe#GM_config {
     }
     // @@thumb-end
 
+    // ---- magnet copy helpers (pure; unit-tested in test/magnet.test.mjs) ------------------
+    // @@magnet-begin
+    /** the href when it is a real magnet URI, else "" */
+    function magnetUriOf(href) {
+        const h = typeof href === "string" ? href.trim() : "";
+        return /^magnet:\?/i.test(h) ? h : "";
+    }
+
+    /** bulk text: valid magnet URIs only, deduped, one per line */
+    function joinMagnets(list) {
+        const seen = new Set();
+        const out = [];
+        for (const item of list || []) {
+            const m = magnetUriOf(item);
+            if (m && !seen.has(m)) {
+                seen.add(m);
+                out.push(m);
+            }
+        }
+        return out.join("\n");
+    }
+    // @@magnet-end
+
     // ---- hover gallery helpers (pure; unit-tested in test/hover.test.mjs) ----------------
     // @@hover-begin
     const HOVER_POSTER_HOSTS = /(^|\.)(image\.tmdb\.org|artworks\.thetvdb\.com)$/i;
@@ -3576,6 +3609,88 @@ iframe#GM_config {
         }
     }
 
+    // ---- magnet copy: per-row button + bulk "copy all visible" (DOM side) ----------------
+    let magnetToastTimer = 0;
+    function magnetToast(msg, ok = true) {
+        let t = document.getElementById("rarbg-magnet-toast");
+        if (!t) {
+            t = document.createElement("div");
+            t.id = "rarbg-magnet-toast";
+            t.setAttribute("role", "status");
+            t.style.cssText =
+                "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:6px;color:#fff;font:13px sans-serif;pointer-events:none;";
+            document.body.appendChild(t);
+        }
+        t.style.background = ok ? "#2e7d32" : "#c62828";
+        t.textContent = msg;
+        t.style.display = "block";
+        clearTimeout(magnetToastTimer);
+        magnetToastTimer = setTimeout(() => (t.style.display = "none"), 2200);
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+        }
+        return legacyCopy(text);
+    }
+    function legacyCopy(text) {
+        return new Promise((resolve, reject) => {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.cssText = "position:fixed;left:-9999px;top:0;";
+            document.body.appendChild(ta);
+            ta.select();
+            let ok = false;
+            try {
+                ok = document.execCommand("copy");
+            } catch (e) {}
+            ta.remove();
+            ok ? resolve() : reject(new Error("copy failed"));
+        });
+    }
+
+    /** resolve a row's magnet URI, fetching the detail page (existing data-href path) when only a placeholder is present */
+    function resolveMagnet(ml) {
+        const have = magnetUriOf(ml.magnetHref) || magnetUriOf(ml.href);
+        if (have) return Promise.resolve(have);
+        const tUrl = ml.getAttribute("data-href");
+        if (!tUrl) return Promise.resolve("");
+        return fetch(tUrl, { credentials: "include" })
+            .then((r) => r.text())
+            .then((html) => {
+                const doc = new DOMParser().parseFromString(html, "text/html");
+                const a = doc.querySelector('a[href^="magnet:"]');
+                const m = a ? magnetUriOf(a.getAttribute("href")) : "";
+                if (m) {
+                    ml.href = m;
+                    ml.magnetHref = m;
+                }
+                return m;
+            })
+            .catch(() => "");
+    }
+
+    function copyMagnets(mls, label) {
+        if (!mls.length) return magnetToast("No magnets to copy", false);
+        return Promise.all(mls.map(resolveMagnet))
+            .then((list) => {
+                const text = joinMagnets(list);
+                if (!text) throw new Error("none resolved");
+                const n = text.split("\n").length;
+                return copyText(text).then(() => magnetToast(label || `Copied ${n} magnet${n === 1 ? "" : "s"}`));
+            })
+            .catch(() => magnetToast("Could not copy magnet(s)", false));
+    }
+
+    function copyAllVisibleMagnets() {
+        const mls = Array.from(document.querySelectorAll("a.torrent-ml")).filter((a) => {
+            const tr = a.closest("tr");
+            return a.style.display !== "none" && !(tr && tr.style.display === "none");
+        });
+        return copyMagnets(mls);
+    }
+
     function downloadAllTorrents() {
         dlog("downloadAllTorrents()");
         const visibleTorrentAnchors = document.querySelectorAll(
@@ -3810,6 +3925,16 @@ iframe#GM_config {
         }
 
         cell.appendChild(ml); // magnet ink
+
+        const mc = createElement(
+            '<a class="torrent-mc" href="javascript:void(0);" title="Copy magnet link" style="display:table-cell;padding:5px;cursor:pointer;text-decoration:none">&#128203;</a>'
+        );
+        mc.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            copyMagnets([ml], "Magnet copied");
+        });
+        cell.appendChild(mc);
 
         return magnetUriStr;
     }
