@@ -31,7 +31,8 @@
         "test:highlight": "node --test test/qhl.test.mjs",
         "test:row-hover": "node --test test/r-hover.test.mjs",
         "test:magnet": "node --test test/magnet.test.mjs",
-        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover && npm run test:magnet",
+        "test:seen": "node --test test/r-seen.test.mjs",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover && npm run test:magnet && npm run test:seen",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
     },
