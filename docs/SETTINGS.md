@@ -92,6 +92,7 @@ reload**. The modal shows a hint when one of these toggles is changed.
 | Infinite scrolling | `infiniteScrolling` | `true` | Auto-load next page when you near the bottom. |
 | Hide recommended torrents | `hideRecommendedTorrents` | `false` | Removes the "recommended" sidebar block. |
 | Thumbnail hover sound | `thumbnailHoverSound` | `true` | Plays a click sound on thumbnail hover. |
+| Enable Image Proxy | `ENABLE_IMAGE_PROXY` | `false` | Opt-in. Routes description thumbnails through `proxy.duckduckgo.com`, which might help unblock some images. Off by default (ported from upstream 1.6.36). |
 
 For every other enhancer option (mirrors list, image search engine, category
 blocks, deduplicate, static search bar, etc.), click **Open full settings…** in

@@ -637,6 +637,12 @@ const SearchEngines = {
                 title: "play sound when hovering over thumbnail",
                 default: true,
             },
+            ENABLE_IMAGE_PROXY: {
+                label: "Enable Image Proxy",
+                type: "checkbox",
+                title: "Enabling this might help unblocking some images",
+                default: false,
+            },
             hoverScrub: {
                 label: "hoverScrub",
                 type: "checkbox",
@@ -5749,6 +5755,8 @@ iframe#GM_config {
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideRecommendedTorrents" data-gmckey="hideRecommendedTorrents"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-thumbnailHoverSound">Thumbnail hover sound</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-thumbnailHoverSound" data-gmckey="thumbnailHoverSound"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-ENABLE_IMAGE_PROXY">Enable Image Proxy<span class="sub">Enabling this might help unblocking some images (routes description thumbnails through DuckDuckGo)</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-ENABLE_IMAGE_PROXY" data-gmckey="ENABLE_IMAGE_PROXY"><span class="slider"></span></label></div>',
                 '  </div>',
                 '  <div class="footer">',
                 '    <div class="btnrow">',
@@ -6101,6 +6109,7 @@ iframe#GM_config {
 
 // == below are general helper functions, not specific to this script ==
 
+// @@proxy-begin
 // DuckDuckGo proxy
 class DDG {
     static get color() {
@@ -6125,6 +6134,12 @@ class DDG {
         return new URL(location.href).searchParams.get("u");
     }
 }
+
+/** pure: the src a description thumbnail should have; unchanged unless the opt-in is on */
+function descriptionThumbSrc(src, enabled) {
+    return enabled ? DDG.proxy(src) : src;
+}
+// @@proxy-end
 
 function getGoogleImages(query) {
     if (typeof getGoogleImages.cache === "undefined") getGoogleImages.cache = {};
@@ -6265,10 +6280,14 @@ function getImagesFromUrl(url) {
 }
 
 function proxifyDescriptionThumbnails() {
+    // opt-in since v6.5.1: off by default (ENABLE_IMAGE_PROXY, reload required)
+    if (!GM_config.get("ENABLE_IMAGE_PROXY", false)) return;
     document.querySelectorAll("#description > a > img, a.description-tb > img").forEach((img) => {
-        img.src = DDG.proxy(img.src);
+        img.src = descriptionThumbSrc(img.src, true);
     });
 }
+// test hook (harness cannot reach script-scoped functions)
+try { unsafeWindow.__rbhlProxifyThumbs = proxifyDescriptionThumbnails; } catch (e) { /* no unsafeWindow */ }
 
 function replaceAllImageHosts(imgs = null) {
     if (!imgs || !imgs.length) {
