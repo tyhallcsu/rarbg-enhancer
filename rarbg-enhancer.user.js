@@ -2058,8 +2058,8 @@ iframe#GM_config {
         const torrents = Array.isArray(rows)
             ? rows
                   .filter((row) => row.matches("table > tbody > tr.lista2"))
-                  .flatMap((row) => Array.from(row.querySelectorAll("a[title]")))
-            : document.querySelectorAll("table > tbody > tr.lista2 a[title]");
+                  .flatMap((row) => Array.from(row.querySelectorAll("a[title]:not(.torrent-mc):not(.torrent-mc-all)")))
+            : document.querySelectorAll("table > tbody > tr.lista2 a[title]:not(.torrent-mc):not(.torrent-mc-all)");
         const convertedQuery = query
             .replace(/[!$%^&*()_+|~=`{}\[\]:";'<>?,.\/]+/g, ".")
             .trim()
@@ -2224,7 +2224,7 @@ iframe#GM_config {
 
         const titleToLinkEntries = rows
             .filter((row) => row.matches("table > tbody > tr.lista2"))
-            .flatMap((row) => Array.from(row.querySelectorAll("a[title]")))
+            .flatMap((row) => Array.from(row.querySelectorAll("a[title]:not(.torrent-mc):not(.torrent-mc-all)")))
             .filter((a) => !a.rbGrouped)
             .map((a) => {
                 a.rbGrouped = true;
