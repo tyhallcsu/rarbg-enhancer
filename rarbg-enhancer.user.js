@@ -4954,11 +4954,13 @@ iframe#GM_config {
             for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
             return null;
         }
-        // per-tab session state (sessionStorage text) -> { ov: { cat: 1 }, prev: { cat: filters } }.
+        // per-tab session state (sessionStorage text) -> { ov: { cat: 1 }, prev: { cat: filters }, of: { cat: filters } }.
         // ov = the user changed filters by hand on this category in this tab: never auto-apply over it.
-        // prev = the filters in effect before the auto-apply, for "undo". Never throws.
+        // prev = the filters in effect before the auto-apply, for "undo".
+        // of = the manual filters set on an overridden category, restored when the tab comes back to it.
+        // Never throws.
         function catPresetSession(raw) {
-            var out = { ov: {}, prev: {} };
+            var out = { ov: {}, prev: {}, of: {} };
             var o = raw;
             if (typeof o === "string") {
                 try {
@@ -4979,6 +4981,13 @@ iframe#GM_config {
                     var c = catPresetCat(k);
                     var p = o.prev[k];
                     if (c && p && typeof p === "object" && !Array.isArray(p)) out.prev[c] = p;
+                });
+            }
+            if (o.of && typeof o.of === "object") {
+                Object.keys(o.of).forEach(function (k) {
+                    var c = catPresetCat(k);
+                    var f = o.of[k];
+                    if (c && out.ov[c] && f && typeof f === "object" && !Array.isArray(f)) out.of[c] = f;
                 });
             }
             return out;
@@ -5252,6 +5261,7 @@ iframe#GM_config {
         function filterSetState(obj) {
             var s = filterNormalize(obj);
             sv(FILTER_KEY, s);
+            catPresetTrack(s);
             filterCompiled = filterCompile(s);
             applyFilters(document.querySelectorAll(".lista2t > tbody > tr.lista2"));
             // a new filter starts a fresh auto-load batch (the page may now be short)
@@ -5286,17 +5296,30 @@ iframe#GM_config {
         // ---- per-category default presets (issue #25) -------------------------
         // Mappings under rbhl_catPresets (pure logic in @@catpresets). On page load of a category
         // listing the mapped preset becomes the filter state BEFORE the first pass, so rows never
-        // flash. A manual filter change marks the category as overridden for this tab
-        // (sessionStorage), so reloads / later passes / infinite-scroll appends never re-apply
-        // over it. Appends never trigger an auto-apply at all: it only runs once, at bootstrap.
+        // flash. The user's own filters are never lost: the first time a category's preset (or a
+        // per-category manual override) replaces rbhl_filters, the user's filters are parked under
+        // rbhl_catPresetBase, and any page without a preset / override (unmapped categories,
+        // non-category listings, later tabs) puts them back. A manual filter change on a category
+        // page marks it as overridden for this tab (sessionStorage) and remembers those filters,
+        // so reloads / later passes / appends / visits to other categories never re-apply over
+        // it. Appends never trigger an auto-apply at all: it only runs once, at bootstrap.
         var CATPRESET_KEY = "rbhl_catPresets";
         var CATPRESET_SS = "rbhl_catPresetSession";
+        var CATPRESET_BASE_KEY = "rbhl_catPresetBase";
         var catPresetApplied = null; // { cat, label, id, name, canUndo } for the panel's note
         function catPresetsRead() {
             return catPresetsLoad(gv(CATPRESET_KEY, null));
         }
         function catPresetsWrite(store) {
             sv(CATPRESET_KEY, catPresetsCopy(store));
+        }
+        // the user's own filters while rbhl_filters holds a category's preset / override, else null
+        function catBaseRead() {
+            var b = gv(CATPRESET_BASE_KEY, null);
+            return b && typeof b === "object" && !Array.isArray(b) ? filterNormalize(b) : null;
+        }
+        function catBaseWrite(b) {
+            sv(CATPRESET_BASE_KEY, b ? filterNormalize(b) : null);
         }
         function catPresetPageCat() {
             try {
@@ -5317,31 +5340,60 @@ iframe#GM_config {
                 window.sessionStorage.setItem(CATPRESET_SS, JSON.stringify(s));
             } catch (e) {}
         }
-        // bootstrap only: apply the current category's preset unless overridden in this tab
+        // bootstrap only: show this page's filters. Overridden category -> its manual filters;
+        // mapped category -> its preset; anything else -> the user's own filters.
         function catPresetAutoApply() {
             catPresetApplied = null;
             try {
                 var cat = catPresetPageCat();
-                if (!cat) return null;
                 var ss = catSessionRead();
-                if (ss.ov[cat]) return null;
-                var p = catPresetResolve(catPresetsRead().store, cat, presetsRead().store);
-                if (!p) return null;
+                var p = cat && !ss.ov[cat] ? catPresetResolve(catPresetsRead().store, cat, presetsRead().store) : null;
+                var target = null;
+                if (cat && ss.ov[cat]) target = ss.of[cat] ? filterNormalize(ss.of[cat]) : null;
+                else if (p) target = filterNormalize(p.filters);
                 var cur = filterNormalize(gv(FILTER_KEY, null));
-                var next = filterNormalize(p.filters);
-                if (JSON.stringify(cur) !== JSON.stringify(next)) {
-                    // remember what undo restores (first auto-apply of this tab session wins)
-                    if (!ss.prev[cat]) {
-                        ss.prev[cat] = cur;
+                var base = catBaseRead();
+                if (target) {
+                    if (!base) {
+                        base = cur;
+                        catBaseWrite(base);
+                    }
+                    if (p && !ss.prev[cat]) {
+                        ss.prev[cat] = base;
                         catSessionWrite(ss);
                     }
-                    sv(FILTER_KEY, next);
+                    if (JSON.stringify(cur) !== JSON.stringify(target)) {
+                        sv(FILTER_KEY, target);
+                        filterCompiled = null;
+                    }
+                } else if (base) {
+                    // no preset / override here: the user's own filters come back
+                    sv(FILTER_KEY, base);
+                    catBaseWrite(null);
                     filterCompiled = null;
                 }
-                catPresetApplied = { cat: cat, label: catPresetLabel(cat), id: p.id, name: p.name, canUndo: !!ss.prev[cat] };
+                if (!p) return null;
+                catPresetApplied = { cat: cat, label: catPresetLabel(cat), id: p.id, name: p.name, canUndo: true };
                 return catPresetApplied;
             } catch (e) {
                 return null;
+            }
+        }
+        // every filter write: on an overridden category whose filters differ from the user's own,
+        // remember them for this tab; anywhere else the write IS the user's own filters
+        function catPresetTrack(s) {
+            try {
+                if (!catBaseRead()) return;
+                var cat = catPresetPageCat();
+                var ss = catSessionRead();
+                if (cat && ss.ov[cat]) {
+                    ss.of[cat] = s;
+                    catSessionWrite(ss);
+                } else {
+                    catBaseWrite(null);
+                }
+            } catch {
+                // never let tracking break a filter write
             }
         }
         // a manual filter change on this page: stop auto-applying here for the rest of the tab session
@@ -5352,12 +5404,15 @@ iframe#GM_config {
             var ss = catSessionRead();
             ss.ov[cat] = 1;
             delete ss.prev[cat];
+            delete ss.of[cat];
             catSessionWrite(ss);
         }
+        // back to the user's own filters on this category for the rest of the tab session
         function catPresetUndo() {
             var cat = catPresetPageCat();
             if (!cat || !catPresetApplied) return false;
-            var prev = catSessionRead().prev[cat];
+            var prev = catBaseRead() || catSessionRead().prev[cat] || null;
+            catBaseWrite(null);
             catPresetOverride();
             if (prev) filterSetState(prev);
             return !!prev;

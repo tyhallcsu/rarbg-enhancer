@@ -208,11 +208,14 @@ test("auto-apply: default ON only matters once a mapping exists; toggle off -> n
 });
 
 test("catPresetSession: sanitizes per-tab override / undo state and never throws", () => {
-    assert.deepEqual(plain(catPresetSession(null)), { ov: {}, prev: {} });
-    assert.deepEqual(plain(catPresetSession("{bad")), { ov: {}, prev: {} });
-    assert.deepEqual(plain(catPresetSession("[1]")), { ov: {}, prev: {} });
+    assert.deepEqual(plain(catPresetSession(null)), { ov: {}, prev: {}, of: {} });
+    assert.deepEqual(plain(catPresetSession("{bad")), { ov: {}, prev: {}, of: {} });
+    assert.deepEqual(plain(catPresetSession("[1]")), { ov: {}, prev: {}, of: {} });
     const r = catPresetSession(
         JSON.stringify({ ov: { movies: 1, TV: true, nope: 1, games: 0 }, prev: { movies: { v: 1, include: "x" }, tv: "str", music: [] } })
     );
-    assert.deepEqual(plain(r), { ov: { movies: 1, tv: 1 }, prev: { movies: { v: 1, include: "x" } } });
+    assert.deepEqual(plain(r), { ov: { movies: 1, tv: 1 }, prev: { movies: { v: 1, include: "x" } }, of: {} });
+    // manual filters are kept only for overridden categories
+    const o = catPresetSession({ ov: { movies: 1 }, of: { movies: { v: 1, maxSize: "9 GB" }, tv: { v: 1 }, music: "x" } });
+    assert.deepEqual(plain(o).of, { movies: { v: 1, maxSize: "9 GB" } });
 });
