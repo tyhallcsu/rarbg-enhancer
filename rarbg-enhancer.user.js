@@ -4862,7 +4862,16 @@ iframe#GM_config {
             if (row.__rbFilterInfo) return row.__rbFilterInfo;
             var texts = [];
             for (var i = 0; i < row.cells.length; i++) texts.push(row.cells[i].textContent);
-            var a = row.querySelector('a[href*="/torrent/"]');
+            // the title link carries a title attribute; the thumbnail cell's anchor (added before it on
+            // appended rows, default thumbnailLink = torrentPageLink) also points at /torrent/ but only
+            // wraps an <img>, so never take a link without text as the title source
+            var a = row.querySelector('a[href*="/torrent/"][title]');
+            if (!a) {
+                var links = row.querySelectorAll('a[href*="/torrent/"]');
+                for (var j = 0; j < links.length && !a; j++) {
+                    if (!links[j].closest(".thumbnail-cell") && links[j].textContent.trim()) a = links[j];
+                }
+            }
             var img = row.querySelector('img[src*="/cat_new"]');
             var cat = img ? filterCatId(img.getAttribute("src")) : "";
             if (cat && !filterCats[cat]) {
