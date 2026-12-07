@@ -198,7 +198,8 @@ test("(t2) at least 6 of the 8 /movies/ rows show the detail-page image", async 
 // ---------------------------------------------------------- pagination (live L4/L5)
 
 test("(t3) /torrents.php: scrolling appends /torrents/2/ (8 -> 16 rows), no End of results", async () => {
-    const { page, context } = await open("/torrents.php");
+    // "block XXX" is on by default and the fixture has two XXX (cat_new4) rows, so switch it off here
+    const { page, context } = await open("/torrents.php", { gmPreset: { GM_config: JSON.stringify({ "block XXX": false }) } });
     try {
         assert.equal((await torrentHrefs(page)).length, 8);
         await scrollToEnd(page);
@@ -620,6 +621,103 @@ test("(p1) perf: 60 pages / 1,440 rows, no long task > 250 ms, late appends <= 2
         const base = Math.max(early, 50);
         assert.ok(late <= 2 * base, `late appends avg ${fmt(late)} ms > 2x early avg ${fmt(early)} ms (floor 50)`);
         assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
+
+// ---------------------------------------------------------- appended pages get the same filtering as page 1
+
+/** call loadNextPage() once and wait until the append (plus two frames) has settled */
+async function appendNextPage(page) {
+    const r = await page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                const inf = window.__infScroll;
+                if (!inf) return resolve({ error: "no __infScroll" });
+                const timer = setTimeout(() => resolve({ error: "append timed out" }), 15000);
+                inf.once("append", () =>
+                    requestAnimationFrame(() =>
+                        requestAnimationFrame(() =>
+                            setTimeout(() => {
+                                clearTimeout(timer);
+                                resolve({});
+                            }, 0)
+                        )
+                    )
+                );
+                inf.loadNextPage();
+            })
+    );
+    assert.ok(!r.error, r.error);
+}
+
+/** GM_config keeps all its settings as one JSON string under its id */
+const cfg = (settings) => ({ GM_config: JSON.stringify(settings) });
+
+const rowTitles = (page) =>
+    page.evaluate(() =>
+        [...document.querySelectorAll(".lista2t > tbody > tr.lista2")].map((tr) => {
+            const a = tr.querySelector('a[href^="/torrent/"][title]');
+            return a ? a.getAttribute("title") : "";
+        })
+    );
+
+test("(f1) deduplicateTorrents also removes duplicates that arrive on an appended page", async () => {
+    // /movies/3/ repeats /movies/2/'s titles under new torrent ids
+    const { page, context, errors } = await open("/movies/2/", { gmPreset: cfg({ deduplicateTorrents: true }) });
+    try {
+        const before = await rowTitles(page);
+        assert.ok(before.length > 0, "page 2 has rows");
+        await appendNextPage(page);
+        await page.waitForTimeout(300);
+        const after = await rowTitles(page);
+        assert.equal(
+            after.length,
+            before.length,
+            `appended duplicates must be removed (rows ${before.length} -> ${after.length})`
+        );
+        assert.equal(new Set(after).size, after.length, "no duplicate titles remain");
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
+
+test("(f2) without deduplicateTorrents the same appended page keeps its rows (control)", async () => {
+    const { page, context } = await open("/movies/2/", { gmPreset: cfg({ deduplicateTorrents: false }) });
+    try {
+        const before = (await rowTitles(page)).length;
+        await appendNextPage(page);
+        await page.waitForTimeout(300);
+        assert.ok((await rowTitles(page)).length > before, "appended rows are kept");
+    } finally {
+        await context.close();
+    }
+});
+
+test("(f3) a blocked category removes its rows on appended pages too", async () => {
+    // every /movies/ row carries the Movies category icon
+    const { page, context, errors } = await open("/movies/", { gmPreset: cfg({ "block Movies": true }) });
+    try {
+        assert.equal((await rowTitles(page)).length, 0, "page 1 movie rows removed");
+        await appendNextPage(page);
+        await page.waitForTimeout(300);
+        assert.equal((await rowTitles(page)).length, 0, "appended page movie rows removed");
+        assert.deepEqual(errors, [], "uncaught page errors:\n" + errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});
+
+test("(f4) without the block the same appended page keeps its rows (control)", async () => {
+    const { page, context } = await open("/movies/", { gmPreset: cfg({ "block Movies": false }) });
+    try {
+        const before = (await rowTitles(page)).length;
+        assert.ok(before > 0);
+        await appendNextPage(page);
+        await page.waitForTimeout(300);
+        assert.ok((await rowTitles(page)).length > before, "appended rows are kept");
     } finally {
         await context.close();
     }

@@ -2119,7 +2119,7 @@ iframe#GM_config {
         if (GM_config.get("block Games")) blocklist = blocklist.concat(catCodeMap["Games"]);
         if (GM_config.get("block Music")) blocklist = blocklist.concat(catCodeMap["Music"]);
         if (GM_config.get("block Software")) blocklist = blocklist.concat(catCodeMap["Software"]);
-        var selector = blocklist.map((c) => `img[src$="/static/20/images/categories/cat_new${c}.gif"]`).join(", ");
+        var selector = blocklist.map((c) => `img[src$="/cat_new${c}.gif"]`).join(", ");
         try {
             if (selector) inRoots(selector).forEach((img) => img.closest("tr") && img.closest("tr").remove());
         } catch (e) {}
