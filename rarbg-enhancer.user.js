@@ -5260,8 +5260,9 @@ iframe#GM_config {
         }
         function filterSetState(obj) {
             var s = filterNormalize(obj);
+            var before = gv(FILTER_KEY, null); // #25: the stored filters this write replaces
             sv(FILTER_KEY, s);
-            catPresetTrack(s);
+            catPresetTrack(s, before);
             filterCompiled = filterCompile(s);
             applyFilters(document.querySelectorAll(".lista2t > tbody > tr.lista2"));
             // a new filter starts a fresh auto-load batch (the page may now be short)
@@ -5307,6 +5308,8 @@ iframe#GM_config {
         var CATPRESET_SS = "rbhl_catPresetSession";
         var CATPRESET_BASE_KEY = "rbhl_catPresetBase";
         var catPresetApplied = null; // { cat, label, id, name, canUndo } for the panel's note
+        // this tab shows a category preset / override rather than the user's own filters
+        var catPresetActive = false;
         function catPresetsRead() {
             return catPresetsLoad(gv(CATPRESET_KEY, null));
         }
@@ -5344,6 +5347,7 @@ iframe#GM_config {
         // mapped category -> its preset; anything else -> the user's own filters.
         function catPresetAutoApply() {
             catPresetApplied = null;
+            catPresetActive = false;
             try {
                 var cat = catPresetPageCat();
                 var ss = catSessionRead();
@@ -5354,6 +5358,7 @@ iframe#GM_config {
                 var cur = filterNormalize(gv(FILTER_KEY, null));
                 var base = catBaseRead();
                 if (target) {
+                    catPresetActive = true;
                     if (!base) {
                         base = cur;
                         catBaseWrite(base);
@@ -5380,16 +5385,22 @@ iframe#GM_config {
             }
         }
         // every filter write: on an overridden category whose filters differ from the user's own,
-        // remember them for this tab; anywhere else the write IS the user's own filters
-        function catPresetTrack(s) {
+        // remember them for this tab; anywhere else the write IS the user's own filters.
+        // "before" is the stored rbhl_filters this write replaced. Another tab may have put the
+        // user's own filters back and cleared the base while this tab still shows a category's
+        // preset / override: then "before" IS the user's own filters, so park it as the base again
+        // instead of letting this tab's per-category filters become the global ones.
+        function catPresetTrack(s, before) {
             try {
-                if (!catBaseRead()) return;
+                var base = catBaseRead();
                 var cat = catPresetPageCat();
                 var ss = catSessionRead();
-                if (cat && ss.ov[cat]) {
+                if (cat && ss.ov[cat] && (base || catPresetActive)) {
+                    if (!base) catBaseWrite(filterNormalize(before));
                     ss.of[cat] = s;
                     catSessionWrite(ss);
-                } else {
+                    catPresetActive = true;
+                } else if (base) {
                     catBaseWrite(null);
                 }
             } catch {
@@ -5414,6 +5425,7 @@ iframe#GM_config {
             var prev = catBaseRead() || catSessionRead().prev[cat] || null;
             catBaseWrite(null);
             catPresetOverride();
+            catPresetActive = false; // the write below is the user's own filters
             if (prev) filterSetState(prev);
             return !!prev;
         }
