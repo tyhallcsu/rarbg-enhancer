@@ -302,3 +302,43 @@ test("(n5) malformed seeder / size cells are skipped by the averages", async () 
         await context.close();
     }
 });
+
+test("(n6) the title search filter updates the visible count", async () => {
+    // /movies/: the search box filters its rows (see test/search-mc.test.mjs)
+    const { page, context, errors } = await open("/movies/");
+    try {
+        await settle(page);
+        const search = (q) =>
+            page.evaluate((q) => {
+                const box = document.querySelector("#searchinput");
+                box.value = q;
+                box.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+            }, q);
+        const all = await counts(page);
+        // a word found in some titles but not all
+        const word = await page.evaluate(() => {
+            const titles = [...document.querySelectorAll('.lista2t tr.lista2 a[title][href^="/torrent/"]')].map((a) =>
+                a.title.toLowerCase()
+            );
+            const words = new Set(titles.flatMap((t) => t.match(/[a-z]{4,}/g) || []));
+            return [...words].find((w) => {
+                const n = titles.filter((t) => t.includes(w)).length;
+                return n > 0 && n < titles.length;
+            });
+        });
+        assert.ok(word, "a title word to search for");
+        await search("-" + word); // negative term hides the rows whose title has it
+        await settle(page);
+        let c = await counts(page);
+        assert.ok(c.visible > 0 && c.visible < all.visible, `search narrowed rows (${all.visible} -> ${c.visible})`);
+        assert.ok(c.bar.startsWith(expectBar(c)), c.bar);
+        await search("");
+        await settle(page);
+        c = await counts(page);
+        assert.equal(c.visible, all.visible);
+        assert.ok(c.bar.startsWith(expectBar(c)), c.bar);
+        assert.deepEqual(errors, [], errors.join("\n"));
+    } finally {
+        await context.close();
+    }
+});

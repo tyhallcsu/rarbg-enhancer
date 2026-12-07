@@ -2115,6 +2115,9 @@ iframe#GM_config {
 
             // DONE: make it so that it doesn't just check if "query" starts with '-', rather, check each match and check if each word starts with '-'
         }
+        // rows shown / hidden by the filter change the visible count (#11): one coalesced refresh
+        const panelApi = unsafeWindow.__rbhlPanel;
+        if (panelApi && panelApi.scheduleRefresh) panelApi.scheduleRefresh();
     }
 
     function updateCss() {
