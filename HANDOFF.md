@@ -183,3 +183,48 @@ Final head `8615c0f`, review PASS (0 defects), `npm run ci` green (all `test:*` 
 
 Dashboard (`docs/dashboard/index.html`) regenerated from `progress.json` (`npm run dashboard`):
 30/32 lanes merged, open roadmap 24 -> 14. Not published to Greasy Fork (owner's step).
+
+## v6.6.0 — filter panel, presets, category presets, live counts — 2026-12-07 01:48 MST
+
+Release PR from branch `release/v6.6.0` (cut from main `1ad89f8`). Timestamp written just
+before the release commit. Merge, tag and GitHub release are the orchestrator's step.
+
+**Shipped (all merged to main before the release PR):**
+
+| Feature | Issue | PR |
+|---|---|---|
+| Multi-criteria filter panel | #8 | #108 |
+| Saved filter presets | #10 | #110 |
+| Per-category default presets | #25 | #111 |
+| `highlighted / total` count on the ⚙ button | #45 | #107 |
+| Summary bar above results | #11 | #107 |
+| Image proxy opt-in (`ENABLE_IMAGE_PROXY`, default off) | #35 | #106 |
+| p1 late-append perf floor raised to 100 ms | — | #109 |
+| TMDb/IMDb enrichment design doc | #23 (design only) | #102 |
+
+- Image proxy: the old proxy code was never called, so it was effectively off already. The
+  toggle now really loads detail-page description images through `proxy.duckduckgo.com`.
+- **#111 redesign**: category presets never write `rbhl_filters`. The filters in effect on a
+  page are: per-tab session override (`rbhl_catPresetSession`, sessionStorage) ?? category
+  preset (`rbhl_catPresets`) ?? the user's own filters (`rbhl_filters`). A hand edit or preset
+  Apply on a category page becomes that tab's override for that category; "undo" drops to
+  the user's own filters for the tab; turning auto-apply off reverts pages immediately.
+- Release housekeeping: the six `test/review-pr*.test.mjs` proof files (PRs #100, #103, #107)
+  were folded into export / sort / r-keys / magnet / dark / filters / counts suites with every
+  assertion kept, then deleted. Every `test/*.test.mjs` is wired into `npm run ci`. The
+  folded #107 case now waits (bounded) for the summary bar to catch up with an auto-scroll
+  append; it raced in the full CI run once before that.
+
+**Open issues remaining** (`gh issue list`, 2026-12-07): #23 only (TMDb enrichment; design done).
+
+**Known flaky tests:**
+
+- `test:keys` teardown once logged "Fetch response has been disposed" (Playwright teardown).
+- p1 perf timing on busy machines (floor now 100 ms, #109).
+- The review gate's local `npm run ci` failed on that noise and BLOCKED #109 and #111 even
+  though the reviewers passed them and GitHub CI was green. Treat a lone timing/teardown
+  failure as noise: re-run that suite alone once before blocking.
+- ESLint: 85 warnings, 0 errors.
+
+**Next steps:** TMDb phase 1 per [`docs/design/tmdb-enrichment.md`](docs/design/tmdb-enrichment.md) (#23).
+Greasy Fork publish stays the owner's step.

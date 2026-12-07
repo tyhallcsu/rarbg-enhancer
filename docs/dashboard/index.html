@@ -25,12 +25,12 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 </style></head><body>
 <header>
 <h1>RARBG Enhancer — status dashboard</h1>
-<p class="sub">Version <strong>6.5.0</strong> · updated <time>2026-12-06</time> · source: <code>progress.json</code></p>
+<p class="sub">Version <strong>6.6.0</strong> · updated <time>2026-12-07</time> · source: <code>progress.json</code></p>
 </header>
 <section class="kpis">
-<div class="kpi"><b>30/32</b><span>Lanes merged</span></div>
+<div class="kpi"><b>37/40</b><span>Lanes merged</span></div>
 <div class="kpi"><b>7/7</b><span>Bugs fixed</span></div>
-<div class="kpi"><b>14</b><span>Open roadmap items</span></div>
+<div class="kpi"><b>8</b><span>Open roadmap items</span></div>
 <div class="kpi"><b>2</b><span>PRs open</span></div>
 </section>
 <h2>Lanes</h2>
@@ -131,6 +131,30 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 <tr><td>🏷️ <strong>r-legend</strong><br><small>Legend explaining color tiers</small></td>
 <td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/100">#100</a></td><td><code>feat/r15-integrate</code></td>
 <td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/16">#16</a></td><td>round 15; merged via integration PR #100 (v6.5.0)</td></tr>
+<tr><td>📝 <strong>r-tmdb-design</strong><br><small>TMDb/IMDb enrichment design doc</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/102">#102</a></td><td><code>docs/tmdb-design</code></td>
+<td></td><td>design only (docs/design/tmdb-enrichment.md); #23 stays open for phase 1</td></tr>
+<tr><td>🛡️ <strong>r-image-proxy</strong><br><small>Image proxy opt-in (ENABLE_IMAGE_PROXY)</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/106">#106</a></td><td><code>feat/image-proxy-optin</code></td>
+<td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/35">#35</a></td><td>default off; proxies detail-page description images via DuckDuckGo when on</td></tr>
+<tr><td>🔢 <strong>r-counts</strong><br><small>Counts on the gear button + summary bar</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/107">#107</a></td><td><code>feat/counts-summary</code></td>
+<td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/45">#45</a> <a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/11">#11</a></td><td>v6.6.0</td></tr>
+<tr><td>🧰 <strong>r-filter-panel</strong><br><small>Multi-criteria filter panel</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/108">#108</a></td><td><code>feat/filter-panel</code></td>
+<td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/8">#8</a></td><td>v6.6.0</td></tr>
+<tr><td>⏱️ <strong>r-perf-floor</strong><br><small>p1 late-append perf test floor 100 ms</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/109">#109</a></td><td><code>fix/perf-test-ci-floor</code></td>
+<td></td><td>shared CI runner noise</td></tr>
+<tr><td>💾 <strong>r-presets</strong><br><small>Saved filter presets</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/110">#110</a></td><td><code>feat/filter-presets</code></td>
+<td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/10">#10</a></td><td>v6.6.0</td></tr>
+<tr><td>🗂️ <strong>r-cat-presets</strong><br><small>Per-category default presets</small></td>
+<td><span class="pill merged">merged</span></td><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/pull/111">#111</a></td><td><code>feat/category-presets</code></td>
+<td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/25">#25</a></td><td>v6.6.0; never writes rbhl_filters</td></tr>
+<tr><td>🚀 <strong>release-6.6.0</strong><br><small>Release v6.6.0</small></td>
+<td><span class="pill merged-pending-release">merged-pending-release</span></td><td>—</td><td><code>release/v6.6.0</code></td>
+<td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/8">#8</a> <a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/10">#10</a> <a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/25">#25</a> <a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/45">#45</a> <a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/11">#11</a> <a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/35">#35</a></td><td>merged-pending-release: tag + GitHub release by the orchestrator</td></tr>
 </tbody></table></div>
 <h2>Bugs</h2>
 <div class="scroll"><table><thead><tr><th>ID</th><th>Title</th><th>Where</th><th>Effect</th><th>Lane</th><th>Status</th></tr></thead><tbody>
@@ -159,7 +183,7 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/7">#7</a></td><td>[highlighter] Clear stale highlights on re-run</td>
 <td><span class="pri high">high</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/8">#8</a></td><td>[filters] Multi-criteria filter panel</td>
-<td><span class="pri high">high</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri high">high</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td>X1</td><td>Retry/backoff + Load-more fallback</td>
 <td><span class="pri high">high</span></td><td><span class="pill open">open</span></td></tr>
 <tr><td>X3</td><td>Dedupe rows across pages</td>
@@ -180,7 +204,7 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/9">#9</a></td><td>[filters] Client-side column sort</td>
 <td><span class="pri medium">medium</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/10">#10</a></td><td>[settings] Saved filter presets</td>
-<td><span class="pri medium">medium</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri medium">medium</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/13">#13</a></td><td>[modal] Real tiered color gradient with auto text contrast</td>
 <td><span class="pri medium">medium</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/14">#14</a></td><td>[modal] Color-blind safe palette option</td>
@@ -194,7 +218,7 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/41">#41</a></td><td>[chore] Drop version number from @name so future updates merge in place</td>
 <td><span class="pri medium">medium</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/45">#45</a></td><td>[modal] Surface row/highlighted/hidden counts outside the modal (e.g. FAB tail)</td>
-<td><span class="pri medium">medium</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri medium">medium</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td>X2</td><td>End-of-results row</td>
 <td><span class="pri medium">medium</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td>X4</td><td>CAPTCHA page mid-scroll handling</td>
@@ -207,7 +231,7 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 <h3>Wave 3</h3>
 <div class="scroll"><table><thead><tr><th>Item</th><th>Title</th><th>Priority</th><th>Status</th></tr></thead><tbody>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/11">#11</a></td><td>[modal] Page summary bar above results</td>
-<td><span class="pri low">low</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/15">#15</a></td><td>[modal] Dark mode awareness</td>
 <td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/16">#16</a></td><td>[modal] Legend explaining color tiers</td>
@@ -219,13 +243,13 @@ th{background:var(--card)}small{color:var(--mut)}code{font-size:.8rem}
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/22">#22</a></td><td>[filters] Anti-spam scoring heuristics</td>
 <td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/23">#23</a></td><td>[filters] IMDb/TMDb enrichment for movie/TV rows</td>
-<td><span class="pri low">low</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri low">low</span></td><td><span class="pill design-done">design-done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/24">#24</a></td><td>[filters] Export visible results (JSON/CSV/clipboard)</td>
 <td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/25">#25</a></td><td>[settings] Per-category default presets</td>
-<td><span class="pri low">low</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/35">#35</a></td><td>[settings] Add ENABLE_IMAGE_PROXY opt-in toggle (port from upstream 1.6.36)</td>
-<td><span class="pri low">low</span></td><td><span class="pill open">open</span></td></tr>
+<td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td><a href="https://github.com/tyhallcsu/rarbg-enhancer/issues/37">#37</a></td><td>[chore] Drop meta/rawmdb reflection wrapper at top of userscript</td>
 <td><span class="pri low">low</span></td><td><span class="pill done">done</span></td></tr>
 <tr><td>X7</td><td>Module split + build step</td>

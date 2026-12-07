@@ -8,7 +8,7 @@
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/tyhallcsu/rarbg-enhancer" alt="License"></a>
     <img src="https://img.shields.io/badge/type-userscript-31b37d" alt="Type: userscript">
-    <img src="https://img.shields.io/badge/version-6.4.2-5965f2" alt="Version 6.4.2">
+    <img src="https://img.shields.io/badge/version-6.6.0-5965f2" alt="Version 6.6.0">
   </p>
 
   <p>
@@ -20,7 +20,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-6.4.2-green.svg)](rarbg-enhancer.user.js)
+[![Version](https://img.shields.io/badge/version-6.6.0-green.svg)](rarbg-enhancer.user.js)
 [![Install](https://img.shields.io/badge/install-userscript-orange.svg)](https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-supported-success.svg)](https://www.tampermonkey.net/)
 [![Violentmonkey](https://img.shields.io/badge/Violentmonkey-supported-success.svg)](https://violentmonkey.github.io/)
@@ -52,6 +52,14 @@ The headline UX of this fork (see hero image above). Click the bottom-right gree
 - **Keyboard** — `Esc` closes, `Ctrl`+`/` toggles. Click the dark scrim or the × in the header to dismiss.
 - **Shadow-DOM isolated** — the panel attaches an open shadow root so RARBG's aggressive page CSS (and any user-installed Stylus rules) can't leak in or break the layout.
 - **Escape hatch** — `Full settings…` in the footer opens the legacy `GM_config` panel for everything not surfaced in the modal (mirrors list, image search engine, category blocks, etc.).
+
+### Filters, presets and live counts (6.6.0)
+- **Filters panel** (settings modal → Filters): hide rows by seeders (min/max), leechers, seed/leech ratio, size range (e.g. `700 MB` to `4 GB`), category, title regex (must match / must not match) and uploader (trusted-only or block list). Applies live, including to rows loaded by infinite scroll; an invalid regex or size shows an inline error. "Reset filters" clears them.
+- **Saved filter presets**: save the current filters under a name, then Apply, Rename or Delete them in one click. Presets hold filters only (not the seeder threshold or hide-below).
+- **Per-category default presets**: pick a saved preset for Movies, TV, Games, Music, Software, Anime, XXX or Other; opening that category (and its subcategory pages) applies it automatically with an "Auto-applied … · undo" note. Category presets never overwrite your own filters, and a hand edit on a category page wins for that category in that tab. Switch off with "Auto-apply category presets".
+- **Count on the ⚙ button**: a live `highlighted / total` count beside the gear. Switch off with "Show count on the gear button".
+- **Summary bar above results**: loaded, visible and highlighted rows, average seeders and median size of the visible rows, updated as you filter, sort, ignore or scroll. Switch off with "Summary bar above results".
+- **Image proxy toggle** ("Enable Image Proxy", off by default): when on, description images on torrent detail pages load through `proxy.duckduckgo.com`, which may help with blocked image hosts. Reload after changing it.
 
 ### Auto-solve threat-defence CAPTCHA
 ![Automatic CAPTCHA solver](docs/screenshots/Screenshot_auto-captcha.gif)
@@ -133,8 +141,13 @@ Click the green **⚙** button in the bottom-right of any RARBG mirror page to o
 | Infinite scrolling | (enhancer) | Toggles enhancer's infinite scroll. |
 | Hide recommended torrents | (enhancer) | Removes the "recommended" sidebar block. |
 | Thumbnail hover sound | (enhancer) | Plays a click sound on thumbnail hover. |
+| Show count on the gear button | `on` | Live `highlighted / total` count beside the ⚙ button. |
+| Summary bar above results | `on` | Loaded / visible / highlighted rows, avg seeders and median size above the table. |
+| Filters | (empty) | Multi-criteria filter panel; saved presets and per-category presets live in the same section. |
+| Auto-apply category presets | `on` | Applies the preset chosen for a category when you open that category's pages. |
+| Enable Image Proxy | `off` | Loads detail-page description images through `proxy.duckduckgo.com`. Reload required. |
 
-Highlight settings persist across reloads under `GM_setValue` keys `rbhl_enabled`, `rbhl_threshold`, `rbhl_color`, `rbhl_hideBelow`, `rbhl_autoScrollAssist`. Enhancer toggles persist via the legacy `GM_config` storage. Highlight settings apply live; enhancer toggles need a reload.
+Highlight settings persist across reloads under `GM_setValue` keys `rbhl_enabled`, `rbhl_threshold`, `rbhl_color`, `rbhl_hideBelow`, `rbhl_autoScrollAssist`, `rbhl_fabCounter`, `rbhl_summaryBar`, `rbhl_filters`, `rbhl_presets`, `rbhl_catPresets`. Enhancer toggles persist via the legacy `GM_config` storage. Highlight settings apply live; enhancer toggles need a reload.
 
 You can also open the legacy full settings panel by clicking **"Open full settings…"** in the modal, by pressing `Ctrl+/`, or via the green **⚙ Script Settings** tab the script injects into the page navbar.
 

@@ -113,3 +113,22 @@ test("J/K select visible rows, H toggles hidden state, M toggles modal, typing i
         await context.close();
     }
 });
+
+// Folded in from the PR #100 review round 2 (formerly test/review-pr100-r2.test.mjs).
+
+test("D3 (#17 x #22): typing in the modal's spam-keywords field must not fire H/M/J/K shortcuts", async () => {
+    const { page, context } = await openWithUserscript(browser, SITE_ORIGIN + "/movies/", { serverOrigin: server.origin });
+    try {
+        await page.waitForSelector(".lista2t tr.lista2");
+        await page.evaluate(() => window.__rbhlPanel.open());
+        const hideBefore = await page.evaluate(() => window.__rbhl.settings.hideBelow);
+        const input = page.locator("#rbhl-spamKeywords");
+        await input.click();
+        await page.keyboard.type("hdcam");
+        assert.equal(await input.inputValue(), "hdcam", "characters typed into the field were swallowed");
+        assert.equal(await page.evaluate(() => window.__rbhlPanel.isOpen()), true, "typing 'm' closed the panel");
+        assert.equal(await page.evaluate(() => window.__rbhl.settings.hideBelow), hideBefore, "typing 'h' toggled hide-below");
+    } finally {
+        await context.close();
+    }
+});

@@ -143,3 +143,39 @@ test("clicking Size sorts loaded rows by bytes and toggles direction; header row
         await context.close();
     }
 });
+
+// Folded in from the PR #100 review (formerly test/review-pr100.test.mjs).
+
+// The fixture's header sort links have empty hrefs; give them real-looking ones so the
+// highlighter can find the seeder column (as on the live site).
+const realHeaderLinks = (pg) =>
+    pg.evaluate(() => {
+        for (const a of document.querySelectorAll(".lista2t td.header6 a.anal")) {
+            const t = a.textContent.trim();
+            if (t === "S.") a.setAttribute("href", "/movies/?order=seeders&by=DESC");
+            if (t === "L.") a.setAttribute("href", "/movies/?order=leechers&by=DESC");
+            if (t === "Size") a.setAttribute("href", "/movies/?order=size&by=DESC");
+        }
+    });
+
+test("D2 (#9 x #22): sorting must not duplicate anti-spam badges on moved rows", async () => {
+    const { page, context } = await openWithUserscript(browser, SITE_ORIGIN + "/movies/", {
+        serverOrigin: server.origin,
+        gmPreset: { rbhl_spamKeywords: "1080p" }, // makes some fixture rows score 25 -> badge
+        beforeInject: realHeaderLinks,
+    });
+    try {
+        await page.waitForSelector(".lista2t tr.lista2");
+        await page.waitForTimeout(500);
+        const maxBadges = () =>
+            page.evaluate(() => Math.max(...[...document.querySelectorAll(".lista2t > tbody > tr.lista2")].map((r) => r.querySelectorAll(".rb-spam-badge").length)));
+        assert.equal(await maxBadges(), 1, "precondition: badges present once");
+        for (const l of ["Size", "Size", "S.", "File"]) {
+            await page.locator(`.rb-sort-btn[data-rb-sort="${l}"]`).click();
+            await page.waitForTimeout(400);
+        }
+        assert.equal(await maxBadges(), 1, "a row carries more than one spam badge after sorting");
+    } finally {
+        await context.close();
+    }
+});

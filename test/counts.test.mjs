@@ -342,3 +342,45 @@ test("(n6) the title search filter updates the visible count", async () => {
         await context.close();
     }
 });
+
+// Folded in from the PR #107 review (formerly test/review-pr107.test.mjs).
+
+test("(D1) filter-panel hidden rows are excluded from the summary bar's visible count", async () => {
+    const { page, context } = await openWithUserscript(browser, SITE_ORIGIN + "/perf/", { serverOrigin: server.origin });
+    try {
+        await settle(page);
+        await page.evaluate(() => window.__rbhlPanel.setFilterState({ maxSize: "5 GB" }));
+        await settle(page);
+        // the filter makes /perf/ short, so auto-scroll assist may append a page while we read;
+        // wait (bounded) for the bar to catch up with the rows on screen. A bar that counts
+        // filtered rows never catches up, so the assertion below still fails on the defect.
+        await page
+            .waitForFunction(
+                () => {
+                    const bar = document.getElementById("rbhl-summary");
+                    const shown = [...document.querySelectorAll(".lista2t > tbody > tr.lista2")].filter(
+                        (x) => getComputedStyle(x).display !== "none"
+                    ).length;
+                    return bar && Number(bar.getAttribute("data-visible")) === shown;
+                },
+                null,
+                { timeout: 5000 }
+            )
+            .catch(() => {});
+        await settle(page);
+        const r = await page.evaluate(() => {
+            const rows = [...document.querySelectorAll(".lista2t > tbody > tr.lista2")];
+            const bar = document.getElementById("rbhl-summary");
+            return {
+                filtered: rows.filter((x) => x.dataset.rbFiltered === "1").length,
+                shown: rows.filter((x) => getComputedStyle(x).display !== "none").length,
+                barVisible: bar ? Number(bar.getAttribute("data-visible")) : null,
+                text: bar ? bar.textContent : null,
+            };
+        });
+        assert.ok(r.filtered > 0, "fixture: the size filter hides some rows " + JSON.stringify(r));
+        assert.equal(r.barVisible, r.shown, "summary 'visible' should equal rows actually shown: " + JSON.stringify(r));
+    } finally {
+        await context.close();
+    }
+});

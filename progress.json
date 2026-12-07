@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-06",
-  "version": "6.5.0",
+  "updated": "2026-12-07",
+  "version": "6.6.0",
   "lanes": [
     {
       "id": "harness",
@@ -390,6 +390,104 @@
         16
       ],
       "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-tmdb-design",
+      "title": "TMDb/IMDb enrichment design doc",
+      "emoji": "📝",
+      "branch": "docs/tmdb-design",
+      "pr": 102,
+      "status": "merged",
+      "fixes": [],
+      "notes": "design only (docs/design/tmdb-enrichment.md); #23 stays open for phase 1"
+    },
+    {
+      "id": "r-image-proxy",
+      "title": "Image proxy opt-in (ENABLE_IMAGE_PROXY)",
+      "emoji": "🛡️",
+      "branch": "feat/image-proxy-optin",
+      "pr": 106,
+      "status": "merged",
+      "fixes": [
+        35
+      ],
+      "notes": "default off; proxies detail-page description images via DuckDuckGo when on"
+    },
+    {
+      "id": "r-counts",
+      "title": "Counts on the gear button + summary bar",
+      "emoji": "🔢",
+      "branch": "feat/counts-summary",
+      "pr": 107,
+      "status": "merged",
+      "fixes": [
+        45,
+        11
+      ],
+      "notes": "v6.6.0"
+    },
+    {
+      "id": "r-filter-panel",
+      "title": "Multi-criteria filter panel",
+      "emoji": "🧰",
+      "branch": "feat/filter-panel",
+      "pr": 108,
+      "status": "merged",
+      "fixes": [
+        8
+      ],
+      "notes": "v6.6.0"
+    },
+    {
+      "id": "r-perf-floor",
+      "title": "p1 late-append perf test floor 100 ms",
+      "emoji": "⏱️",
+      "branch": "fix/perf-test-ci-floor",
+      "pr": 109,
+      "status": "merged",
+      "fixes": [],
+      "notes": "shared CI runner noise"
+    },
+    {
+      "id": "r-presets",
+      "title": "Saved filter presets",
+      "emoji": "💾",
+      "branch": "feat/filter-presets",
+      "pr": 110,
+      "status": "merged",
+      "fixes": [
+        10
+      ],
+      "notes": "v6.6.0"
+    },
+    {
+      "id": "r-cat-presets",
+      "title": "Per-category default presets",
+      "emoji": "🗂️",
+      "branch": "feat/category-presets",
+      "pr": 111,
+      "status": "merged",
+      "fixes": [
+        25
+      ],
+      "notes": "v6.6.0; never writes rbhl_filters"
+    },
+    {
+      "id": "release-6.6.0",
+      "title": "Release v6.6.0",
+      "emoji": "🚀",
+      "branch": "release/v6.6.0",
+      "pr": null,
+      "status": "merged-pending-release",
+      "fixes": [
+        8,
+        10,
+        25,
+        45,
+        11,
+        35
+      ],
+      "notes": "merged-pending-release: tag + GitHub release by the orchestrator"
     }
   ],
   "roadmap": [
@@ -430,7 +528,7 @@
       "title": "[filters] Multi-criteria filter panel",
       "issue": 8,
       "priority": "high",
-      "status": "open",
+      "status": "done",
       "wave": 1
     },
     {
@@ -446,7 +544,7 @@
       "title": "[settings] Saved filter presets",
       "issue": 10,
       "priority": "medium",
-      "status": "open",
+      "status": "done",
       "wave": 2
     },
     {
@@ -454,7 +552,7 @@
       "title": "[modal] Page summary bar above results",
       "issue": 11,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -550,7 +648,7 @@
       "title": "[filters] IMDb/TMDb enrichment for movie/TV rows",
       "issue": 23,
       "priority": "low",
-      "status": "open",
+      "status": "design-done",
       "wave": 3
     },
     {
@@ -566,7 +664,7 @@
       "title": "[settings] Per-category default presets",
       "issue": 25,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -574,7 +672,7 @@
       "title": "[settings] Add ENABLE_IMAGE_PROXY opt-in toggle (port from upstream 1.6.36)",
       "issue": 35,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -606,7 +704,7 @@
       "title": "[modal] Surface row/highlighted/hidden counts outside the modal (e.g. FAB tail)",
       "issue": 45,
       "priority": "medium",
-      "status": "open",
+      "status": "done",
       "wave": 2
     },
     {
