@@ -8,7 +8,7 @@
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/tyhallcsu/rarbg-enhancer" alt="License"></a>
     <img src="https://img.shields.io/badge/type-userscript-31b37d" alt="Type: userscript">
-    <img src="https://img.shields.io/badge/version-6.4.1-5965f2" alt="Version 6.4.0">
+    <img src="https://img.shields.io/badge/version-6.4.2-5965f2" alt="Version 6.4.2">
   </p>
 
   <p>
@@ -20,7 +20,7 @@
 </div>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-6.4.1-green.svg)](rarbg-enhancer.user.js)
+[![Version](https://img.shields.io/badge/version-6.4.2-green.svg)](rarbg-enhancer.user.js)
 [![Install](https://img.shields.io/badge/install-userscript-orange.svg)](https://github.com/tyhallcsu/rarbg-enhancer/raw/main/rarbg-enhancer.user.js)
 [![Tampermonkey](https://img.shields.io/badge/Tampermonkey-supported-success.svg)](https://www.tampermonkey.net/)
 [![Violentmonkey](https://img.shields.io/badge/Violentmonkey-supported-success.svg)](https://violentmonkey.github.io/)
@@ -230,6 +230,14 @@ npm run ci             # what GitHub Actions runs
 **Only one row shows / page won't load more with Hide rows below threshold on**
 
 - Update to 6.4.1+; the script loads further pages automatically and shows Load more if it stops.
+
+**Page freezes for a second or more after scrolling far**
+
+- Update to 6.4.2+.
+
+**Blocking a category (Movies, TV, XXX, ...) removes nothing**
+
+- Update to 6.4.2+; earlier versions looked for the wrong icon path on rargb.to.
 
 **Thumbnails or pagination break**
 

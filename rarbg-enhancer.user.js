@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RARBG Enhancer + Highlighter (Merged)
 // @namespace    https://github.com/tyhallcsu/rarbg-enhancer
-// @version      6.4.1
+// @version      6.4.2
 // @description  Fork of RARBG Enhancer 6 merged with the v5 Dynamic Column Highlighting script. Auto-solve CAPTCHA, infinite scroll, magnet shortcuts, thumbnails, image search links, plus seeder-based row highlighting, hide-below-threshold, and a floating modal settings panel.
 // @author       tyhallcsu
 // @contributor  Faris Hijazi (original author)
@@ -600,7 +600,7 @@ const SearchEngines = {
             "block TV shows": { label: "block TV shows", default: false, type: "checkbox", title: "TV shows" },
             "block Music": { label: "block Music", default: false, type: "checkbox", title: "Music" },
             "block Software": { label: "block Software", default: false, type: "checkbox", title: "Software" },
-            "block XXX": { label: "block XXX", default: true, type: "checkbox", title: "XXX" },
+            "block XXX": { label: "block XXX", default: false, type: "checkbox", title: "XXX" },
             "block Games": { label: "block Games", default: false, type: "checkbox", title: "Games" },
             hideEmptyTorrentLinks: {
                 label: "hide torrents without download or magnet",
@@ -2119,7 +2119,7 @@ iframe#GM_config {
         if (GM_config.get("block Games")) blocklist = blocklist.concat(catCodeMap["Games"]);
         if (GM_config.get("block Music")) blocklist = blocklist.concat(catCodeMap["Music"]);
         if (GM_config.get("block Software")) blocklist = blocklist.concat(catCodeMap["Software"]);
-        var selector = blocklist.map((c) => `img[src$="/static/20/images/categories/cat_new${c}.gif"]`).join(", ");
+        var selector = blocklist.map((c) => `img[src$="/cat_new${c}.gif"]`).join(", ");
         try {
             if (selector) inRoots(selector).forEach((img) => img.closest("tr") && img.closest("tr").remove());
         } catch (e) {}
