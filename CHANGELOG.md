@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.6.0] — 2026-12-07
+
+### Added
+
+- Filters panel in the settings modal: hide rows by seeders (min/max), leechers, seed/leech ratio, size range, category, title regex (must / must not match) and uploader (trusted-only or block list). Applies live, including to infinite-scroll pages; composes with hide-below-threshold, search, the ignore list and spam hiding; invalid regex or size shows an inline error (#8).
+- Saved filter presets: save the current filters under a name, then Apply, Rename or Delete them. If stored presets can't be read (e.g. after a downgrade) the panel offers "Reset presets" (#10).
+- Per-category default presets for Movies, TV, Games, Music, Software, Anime, XXX and Other, auto-applied on that category's pages (subcategories included) with an "Auto-applied … · undo" note. Category presets never write your own filters; a hand edit on a category page wins for that category in that tab. Off switch: "Auto-apply category presets" (#25).
+- Live `highlighted / total` count beside the ⚙ button; off switch: "Show count on the gear button" (#45).
+- Summary bar above the results: loaded, visible and highlighted rows, average seeders and median size of the visible rows, updated as you filter, sort, ignore or scroll; off switch: "Summary bar above results" (#11).
+
+### Changed
+
+- The image proxy is now opt-in: new setting `ENABLE_IMAGE_PROXY` ("Enable Image Proxy"), default off. It was effectively off already because nothing called the proxy code; turning the toggle on now really loads detail-page description images through `proxy.duckduckgo.com` (at page load and for images added later; reload after changing). Ported from upstream 1.6.36 (#35).
+
+### Tests
+
+- The p1 late-append perf floor is 100 ms so shared CI runners stop failing on noise (#109).
+- New suites: `test:filters`, `test:presets`, `test:catpresets`, `test:counts`, `test:proxy`.
+- Reviewer proofs from PRs #100, #103 and #107 (`test/review-pr*.test.mjs`) folded into the feature suites (export, sort, r-keys, magnet, dark, filters, counts); every `test/*.test.mjs` file now runs in `npm run ci`.
+
+### Docs
+
+- Design for IMDb/TMDb rating badges: `docs/design/tmdb-enrichment.md` (#23; design only, no code yet).
+
 ## [6.5.0] — 2026-12-06
 
 ### Added
