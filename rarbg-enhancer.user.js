@@ -6674,7 +6674,8 @@ iframe#GM_config {
                 sumCache.set(row, c);
                 return c;
             }
-            // one walk over the loaded rows; visibility from our own attributes (no layout reads)
+            // one walk over the loaded rows; visibility from our own attributes (no layout reads):
+            // hide-below/spam (data-rb-below), filter panel #8 (data-rb-filtered), ignored, inline display
             function collectSummaryRows() {
                 var showIgn = !!hl.settings.showIgnored;
                 var colCache = new Map();
@@ -6691,7 +6692,7 @@ iframe#GM_config {
                         seeders: v.s,
                         size: v.b,
                         hl: ds.rbHl === "1",
-                        visible: ds.rbBelow !== "1" && row.style.display !== "none" && !(ds.rbIgn === "1" && !showIgn),
+                        visible: ds.rbBelow !== "1" && ds.rbFiltered !== "1" && row.style.display !== "none" && !(ds.rbIgn === "1" && !showIgn),
                     });
                 }
                 return out;
