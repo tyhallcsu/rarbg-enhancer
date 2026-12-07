@@ -1830,6 +1830,71 @@ iframe#GM_config {
      * @param {HTMLTableRowElement[]=} rows - only filter these (newly appended) rows; the other rows
      *  already reflect the current query. Without an array (e.g. called as a keyup handler) every row is filtered.
      */
+    // @@qhl-begin
+    // Pure search-term highlight helpers (no DOM / GM access) so test/qhl.test.mjs can eval them.
+    // Positive terms only: "-term" excludes are skipped. Terms are matched literally (regex-escaped).
+    function qhlTerms(query) {
+        const seen = {};
+        const out = [];
+        String(query || "")
+            .split(/[\s!$%^&*()_+|~=`{}\[\]:";'<>?,.\/]+/)
+            .forEach((t) => {
+                if (!t || t.charAt(0) === "-") return;
+                const k = t.toLowerCase();
+                if (seen[k]) return;
+                seen[k] = true;
+                out.push(t);
+            });
+        return out.sort((a, b) => b.length - a.length);
+    }
+    // Split text into [{ text, hit }] segments. Output is plain text (never HTML), so injection-safe.
+    function qhlSegments(text, terms) {
+        text = String(text == null ? "" : text);
+        if (!terms || !terms.length || !text) return [{ text: text, hit: false }];
+        const re = new RegExp(terms.map((t) => t.replace(/[.*+?^${}()|[\]\\\-]/g, "\\$&")).join("|"), "ig");
+        const segs = [];
+        let last = 0;
+        let m;
+        while ((m = re.exec(text))) {
+            if (!m[0]) {
+                re.lastIndex++;
+                continue;
+            }
+            if (m.index > last) segs.push({ text: text.slice(last, m.index), hit: false });
+            segs.push({ text: m[0], hit: true });
+            last = m.index + m[0].length;
+        }
+        if (last < text.length) segs.push({ text: text.slice(last), hit: false });
+        return segs;
+    }
+    // @@qhl-end
+
+    // Highlight positive search terms inside a title link without touching its markup beyond text nodes.
+    function applyQueryHighlight(a, terms) {
+        a.querySelectorAll("mark.rbhl-q").forEach((m) => m.replaceWith(document.createTextNode(m.textContent)));
+        a.normalize();
+        if (!terms.length) return;
+        const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        for (const node of nodes) {
+            const segs = qhlSegments(node.nodeValue, terms);
+            if (!segs.some((g) => g.hit)) continue;
+            const frag = document.createDocumentFragment();
+            for (const g of segs) {
+                if (!g.hit) frag.appendChild(document.createTextNode(g.text));
+                else {
+                    const mk = document.createElement("mark");
+                    mk.className = "rbhl-q";
+                    mk.style.cssText = "background:#ffe066;color:inherit;font-weight:bold;padding:0";
+                    mk.textContent = g.text;
+                    frag.appendChild(mk);
+                }
+            }
+            node.replaceWith(frag);
+        }
+    }
+
     function updateSearch(rows) {
         if (!searchBox) throw new Error("Search box not found");
         const query = searchBox.value.trim();
@@ -1850,6 +1915,9 @@ iframe#GM_config {
             }
             return true;
         })();
+
+        const qhlOn = !!GM_getValue("rbhl_highlightTerms", true);
+        const qhlList = qhlOn ? qhlTerms(query) : [];
 
         const regex = new RegExp(
             convertedQuery.replace(/-/g, "|").replace(/\|\|/g, "|").replace(/^\|/, ""), // '|' that is at the beginning of a word
@@ -1886,6 +1954,7 @@ iframe#GM_config {
                         : negativeMatches.length || !positiveMatches.length);
                 a.closest(".lista2").style.display = hideCondition ? "none" : "";
             } // skip if empty title
+            applyQueryHighlight(a, qhlOn ? qhlList : []);
 
             // DONE: make it so that it doesn't just check if "query" starts with '-', rather, check each match and check if each word starts with '-'
         }
@@ -3657,6 +3726,7 @@ iframe#GM_config {
             hideBelow: "rbhl_hideBelow",
             autoScrollAssist: "rbhl_autoScrollAssist",
             palette: "rbhl_palette",
+            highlightTerms: "rbhl_highlightTerms",
         };
         var DEFAULTS = {
             enabled: true,
@@ -3664,6 +3734,7 @@ iframe#GM_config {
             color: "#c0edc8",
             hideBelow: false,
             autoScrollAssist: true,
+            highlightTerms: true,
             // Tiering is opt-in (issue #13); out of the box every highlighted row
             // uses the single configured colour (issue #5: #c0edc8).
             palette: "single",
@@ -3801,6 +3872,8 @@ iframe#GM_config {
             set hideBelow(v) { sv(KEYS.hideBelow, !!v); },
             get autoScrollAssist() { return gv(KEYS.autoScrollAssist, DEFAULTS.autoScrollAssist); },
             set autoScrollAssist(v) { sv(KEYS.autoScrollAssist, !!v); },
+            get highlightTerms() { return gv(KEYS.highlightTerms, DEFAULTS.highlightTerms); },
+            set highlightTerms(v) { sv(KEYS.highlightTerms, !!v); },
         };
 
         // ---- live CSS (no inline row.style writes) ---------------------------
@@ -4535,6 +4608,8 @@ iframe#GM_config {
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-autoScrollAssist">Auto-scroll when filtered short<span class="sub">force-load next page when content fits viewport</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-autoScrollAssist" data-key="autoScrollAssist"><span class="slider"></span></label></div>',
+                '    <div class="row"><label for="rbhl-highlightTerms">Highlight search terms in titles<span class="sub">bold matched words from the search box</span></label>',
+                '      <label class="switch"><input type="checkbox" id="rbhl-highlightTerms" data-key="highlightTerms"><span class="slider"></span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
                 '    <div class="row"><label for="rbhl-largeThumbnails">Large thumbnails</label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-largeThumbnails" data-gmckey="largeThumbnails"><span class="slider"></span></label></div>',
@@ -4575,6 +4650,7 @@ iframe#GM_config {
                 root.querySelector('[data-key="palette"]').value = hl.settings.palette;
                 root.querySelector('[data-key="hideBelow"]').checked = !!hl.settings.hideBelow;
                 root.querySelector('[data-key="autoScrollAssist"]').checked = !!hl.settings.autoScrollAssist;
+                root.querySelector('[data-key="highlightTerms"]').checked = !!hl.settings.highlightTerms;
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
                     el.checked = !!gmcGet(el.dataset.gmckey);
                 });
@@ -4667,8 +4743,10 @@ iframe#GM_config {
                         hl.settings.palette = "single";
                         hl.settings.hideBelow = false;
                         hl.settings.autoScrollAssist = true;
+                        hl.settings.highlightTerms = true;
                         syncFromSettings();
                         hl.apply();
+                        if (searchBox) updateSearch();
                         refreshCounter();
                     }
                 },
@@ -4686,6 +4764,7 @@ iframe#GM_config {
                     } else {
                         hl.settings[key] = value;
                         hl.apply();
+                        if (key === "highlightTerms" && searchBox) updateSearch();
                         refreshCounter();
                     }
                 },
