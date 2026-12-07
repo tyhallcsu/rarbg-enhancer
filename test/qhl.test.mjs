@@ -42,15 +42,12 @@ test("segments: regex-special characters are literal and never throw", () => {
 });
 
 test("segments: HTML stays inert text; repeated runs are stable; no match returns one segment", () => {
-    const evil = '<img src=x onerror=alert(1)> script';
+    const evil = "<img src=x onerror=alert(1)> script";
     const segs = qhlSegments(evil, ["script"]);
     assert.equal(segs.map((g) => g.text).join(""), evil);
     assert.deepEqual(plain(qhlSegments("abc", [])), [{ text: "abc", hit: false }]);
     assert.deepEqual(plain(qhlSegments("abc", ["zzz"])), [{ text: "abc", hit: false }]);
     assert.deepEqual(plain(qhlSegments("", ["a"])), [{ text: "", hit: false }]);
     // overlapping alternatives never nest or duplicate: longest term wins
-    assert.deepEqual(
-        plain(qhlSegments("matrix", qhlTerms("mat matrix"))),
-        [{ text: "matrix", hit: true }]
-    );
+    assert.deepEqual(plain(qhlSegments("matrix", qhlTerms("mat matrix"))), [{ text: "matrix", hit: true }]);
 });

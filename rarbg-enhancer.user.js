@@ -4298,6 +4298,34 @@ iframe#GM_config {
             }
             return { bg: bg, fg: textColorFor(bg), tier: tier };
         }
+        // Legend entries built from the SAME tier maths the row colouring uses
+        // (seederTier + getHighlightColor), so the legend cannot drift.
+        // Returns [{ tier, bg, fg, min, max, label }] ; single palette -> one entry.
+        function tierLegendEntries(threshold, max, baseHex, palette) {
+            var lo = Math.max(1, threshold), hi = Math.max(1, max), out = [], t, n, k, c;
+            if (palette === "single") {
+                c = getHighlightColor(lo, threshold, max, baseHex, palette);
+                return [{ tier: 0, bg: c.bg, fg: c.fg, min: threshold, max: null, label: threshold + "+ seeders" }];
+            }
+            for (t = 0; t < RB_TIERS; t++) {
+                // smallest integer n whose seederTier is >= t (tier 0 starts at the threshold)
+                n = t === 0 ? lo : Math.ceil(lo * Math.pow(hi / lo, t / RB_TIERS));
+                if (hi > lo) {
+                    for (k = 0; k < 3 && seederTier(n, threshold, max) < t; k++) n++;
+                    for (k = 0; k < 3 && n > lo && seederTier(n - 1, threshold, max) >= t; k++) n--;
+                }
+                out.push({ tier: t, min: n });
+            }
+            out = out.filter(function (e, i) { return i === 0 || e.min > out[i - 1].min; });
+            return out.map(function (e, i) {
+                var nx = i + 1 < out.length ? out[i + 1].min - 1 : null;
+                var col = getHighlightColor(e.min, threshold, max, baseHex, palette);
+                return {
+                    tier: e.tier, bg: col.bg, fg: col.fg, min: e.min, max: nx,
+                    label: nx === null ? e.min + "+ seeders" : e.min + (nx > e.min ? "–" + nx : "") + " seeders",
+                };
+            });
+        }
         // @@color-end
 
         // @@antispam-begin
@@ -5166,6 +5194,11 @@ iframe#GM_config {
                 highlightTorrents();
             },
             reHighlight: highlightTorrents,
+            getMax: function () {
+                return last ? last.max : settings.threshold;
+            },
+            // modal lives in a separate IIFE: expose the legend maths through the API
+            legendEntries: tierLegendEntries,
             seen: {
                 count: function () { return seenCount(seenLoad()); },
                 clear: seenClear,
@@ -5581,6 +5614,14 @@ iframe#GM_config {
                 "  padding:3px 8px; border-radius:10px; }",
                 ".counter .pill .num { color:#66bb6a; font-weight:600; }",
                 ".counter .pill.warn .num { color:#ffb74d; }",
+                ".legend-wrap { padding:6px 0; }",
+                ".legend-btn { width:22px; height:22px; border-radius:50%; border:1px solid #444; background:#222;",
+                "  color:#ddd; cursor:pointer; font-size:12px; line-height:1; padding:0; }",
+                ".legend-btn:hover, .legend-btn:focus-visible { border-color:#66bb6a; color:#66bb6a; outline:none; }",
+                ".legend { margin-top:6px; display:flex; flex-direction:column; gap:4px; }",
+                ".legend[hidden] { display:none; }",
+                ".legend .item { display:flex; align-items:center; gap:8px; font-size:12px; color:#ccc; }",
+                ".legend .sw { width:34px; height:16px; border-radius:3px; border:1px solid #333; flex:0 0 auto; }",
                 // Theme: the panel is dark by default (dark mode); light-scheme users get a
                 // light palette. Pure CSS, scoped to this shadow root, no page selectors.
                 ":host { color-scheme: dark; }",
@@ -5619,6 +5660,10 @@ iframe#GM_config {
                 "  .counter .pill { background:#eee; border-color:#d0d0d0; }",
                 "  .counter .pill .num { color:#1b5e20; }",
                 "  .counter .pill.warn .num { color:#b26a00; }",
+                "  .legend-btn { background:#e8e8e8; color:#1f1f1f; border-color:#c4c4c4; }",
+                "  .legend-btn:hover, .legend-btn:focus-visible { border-color:#2e7d32; color:#1b5e20; }",
+                "  .legend .item { color:#222; }",
+                "  .legend .sw { border-color:#bdbdbd; }",
                 "}",
                 // Reduced motion
                 "@media (prefers-reduced-motion: reduce) {",
@@ -5655,6 +5700,10 @@ iframe#GM_config {
                 '      <input type="color" id="rbhl-color" data-key="color"></div>',
                 '    <div class="row"><label for="rbhl-palette">Palette<span class="sub">single = one colour (default); tiered = shade by seeders; colorblind = blue-to-yellow</span></label>',
                 '      <select id="rbhl-palette" data-key="palette"><option value="single">Single colour</option><option value="default">Tiered (same hue)</option><option value="colorblind">Tiered colorblind-safe</option></select></div>',
+                '    <div class="legend-wrap">',
+                '      <button class="legend-btn" type="button" data-action="legend" id="rbhl-legend-btn" aria-expanded="false" aria-controls="rbhl-legend" aria-label="Show color legend" title="What do the row colors mean?">?</button>',
+                '      <div class="legend" id="rbhl-legend" data-role="legend" role="group" aria-label="Row color legend" hidden></div>',
+                '    </div>',
                 '    <div class="row"><label for="rbhl-hideBelow">Hide rows below threshold<span class="sub">remove low-seed rows from view</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-hideBelow" data-key="hideBelow"><span class="slider"></span></label></div>',
                 '    <div class="row"><label for="rbhl-showIgnored">Show ignored rows<span class="sub" data-role="ign-count">0 ignored</span></label>',
@@ -5782,7 +5831,37 @@ iframe#GM_config {
             var elTotal = root.querySelector('[data-role="count-total"]');
             var elHl = root.querySelector('[data-role="count-hl"]');
             var elHidden = root.querySelector('[data-role="count-hidden"]');
+            var elLegend = root.querySelector('[data-role="legend"]');
+            var elLegendBtn = root.querySelector(".legend-btn");
+            function refreshLegend() {
+                try {
+                    var s = hl.settings;
+                    var entries = hl.legendEntries(s.threshold, hl.getMax ? hl.getMax() : s.threshold, s.color, s.palette);
+                    elLegend.textContent = "";
+                    entries.forEach(function (e) {
+                        var item = document.createElement("div");
+                        item.className = "item";
+                        item.setAttribute("data-tier", e.tier);
+                        var sw = document.createElement("span");
+                        sw.className = "sw";
+                        sw.style.background = e.bg;
+                        sw.setAttribute("aria-hidden", "true");
+                        var tx = document.createElement("span");
+                        tx.textContent = e.label;
+                        item.appendChild(sw);
+                        item.appendChild(tx);
+                        elLegend.appendChild(item);
+                    });
+                } catch (e) {}
+            }
+            function toggleLegend() {
+                var open = elLegend.hasAttribute("hidden");
+                if (open) elLegend.removeAttribute("hidden"); else elLegend.setAttribute("hidden", "");
+                elLegendBtn.setAttribute("aria-expanded", open ? "true" : "false");
+                elLegendBtn.setAttribute("aria-label", open ? "Hide color legend" : "Show color legend");
+            }
             function refreshCounter() {
+                refreshLegend();
                 try {
                     elTotal.textContent = document.querySelectorAll("tr.lista2").length;
                     elHl.textContent = document.querySelectorAll('tr.lista2[data-rb-hl="1"]').length;
@@ -5861,6 +5940,7 @@ iframe#GM_config {
                         hl.seen.clear();
                         refreshCounter();
                     }
+                    else if (action === "legend") toggleLegend();
                     else if (action === "open-legacy") {
                         closePanel();
                         try { GM_config.open(); } catch (err) {}
