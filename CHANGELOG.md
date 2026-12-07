@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Verified
 
+- 6.4.2 verified live on rargb.to (2026-12-06, `/movies/`, ~58 s scroll, hide-below on): 2,500 rows / 100 pages, 0 long tasks over 50 ms, slowest frame 74 ms, frame p95 9 ms, 33 MB heap.
+- Same test on 6.4.1: 1,150 rows / 46 pages, 83 long tasks totalling 38.7 s (worst 1.94 s, 43 over 200 ms), frame p95 17 ms, per-page cost growing 239 -> 820 ms.
+- 0 duplicate rows, 0 broken thumbnails, 1 header row on 6.4.2.
 - 6.4.1 auto-load verified live on rargb.to (2026-12-06).
 
 ## [6.4.1] — 2026-12-06
