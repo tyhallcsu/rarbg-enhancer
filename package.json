@@ -33,7 +33,8 @@
         "test:magnet": "node --test test/magnet.test.mjs",
         "test:seen": "node --test test/r-seen.test.mjs",
         "test:keys": "node --test test/r-keys.test.mjs",
-        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover && npm run test:magnet && npm run test:seen && npm run test:keys",
+        "test:sort": "node --test test/sort.test.mjs",
+        "ci": "npm run validate && npm run lint && npm run test --if-present && npm run test:color && npm run test:pager && npm run test:thumbs && npm run test:hover && npm run test:ui && npm run test:export && npm run test:antispam && npm run test:highlight && npm run test:row-hover && npm run test:magnet && npm run test:seen && npm run test:keys && npm run test:sort",
         "test": "node test/run.mjs",
         "test:strict": "node test/run.mjs --strict"
     },
