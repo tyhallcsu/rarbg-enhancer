@@ -1,6 +1,6 @@
 {
   "updated": "2026-12-06",
-  "version": "6.4.2",
+  "version": "6.5.0",
   "lanes": [
     {
       "id": "harness",
@@ -270,6 +270,126 @@
         "v6.4.0_hover": "scrub changes image left->right; segment bar at thumbnail bottom edge, one segment per image (25); preview opens full-res; leaving restores image 0 and hides preview",
         "v6.3.1": "0 broken thumbnails over 1,275 rows; /torrents.php pages via /torrents/N/; search pages (140 rows / 7 pages) OK"
       }
+    },
+    {
+      "id": "r-export",
+      "title": "Export visible results to CSV/JSON",
+      "emoji": "📤",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        24
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-antispam",
+      "title": "Anti-spam / ad-domain filtering",
+      "emoji": "🛡️",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        22
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-highlight",
+      "title": "Search-term highlight in titles",
+      "emoji": "🖍️",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        21
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-hover",
+      "title": "Row hover preview tooltip",
+      "emoji": "👁️",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        20
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-magnet",
+      "title": "One-click magnet copy",
+      "emoji": "🧲",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        19
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-seen",
+      "title": "Seen / already-viewed marking",
+      "emoji": "✅",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        18
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-keys",
+      "title": "Keyboard shortcuts",
+      "emoji": "⌨️",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        17
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-sort",
+      "title": "Client-side column sort",
+      "emoji": "↕️",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        9
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-dark",
+      "title": "Dark mode",
+      "emoji": "🌙",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        15
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
+    },
+    {
+      "id": "r-legend",
+      "title": "Legend explaining color tiers",
+      "emoji": "🏷️",
+      "branch": "feat/r15-integrate",
+      "pr": 100,
+      "status": "merged",
+      "fixes": [
+        16
+      ],
+      "notes": "round 15; merged via integration PR #100 (v6.5.0)"
     }
   ],
   "roadmap": [
@@ -318,7 +438,7 @@
       "title": "[filters] Client-side column sort",
       "issue": 9,
       "priority": "medium",
-      "status": "open",
+      "status": "done",
       "wave": 2
     },
     {
@@ -366,7 +486,7 @@
       "title": "[modal] Dark mode awareness",
       "issue": 15,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -374,7 +494,7 @@
       "title": "[modal] Legend explaining color tiers",
       "issue": 16,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -382,7 +502,7 @@
       "title": "[filters] Keyboard shortcuts (H, M, /, J, K)",
       "issue": 17,
       "priority": "medium",
-      "status": "open",
+      "status": "done",
       "wave": 2
     },
     {
@@ -390,7 +510,7 @@
       "title": "[filters] Seen / ignore list",
       "issue": 18,
       "priority": "medium",
-      "status": "open",
+      "status": "done",
       "wave": 2
     },
     {
@@ -398,7 +518,7 @@
       "title": "[filters] Quick magnet copy + bulk copy",
       "issue": 19,
       "priority": "medium",
-      "status": "open",
+      "status": "done",
       "wave": 2
     },
     {
@@ -406,7 +526,7 @@
       "title": "[modal] Hover preview tooltip",
       "issue": 20,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -414,7 +534,7 @@
       "title": "[filters] Search-term highlight in titles",
       "issue": 21,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -422,7 +542,7 @@
       "title": "[filters] Anti-spam scoring heuristics",
       "issue": 22,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
@@ -438,7 +558,7 @@
       "title": "[filters] Export visible results (JSON/CSV/clipboard)",
       "issue": 24,
       "priority": "low",
-      "status": "open",
+      "status": "done",
       "wave": 3
     },
     {
