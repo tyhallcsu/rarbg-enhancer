@@ -4742,6 +4742,10 @@ iframe#GM_config {
             var a = row.querySelector('a[href*="/torrent/"]');
             var host = a ? a.parentElement : row.cells[1] || row.cells[0];
             if (!host) return r.score;
+            // idempotent: rows re-tagged after a move (e.g. client-side sort) keep a single badge
+            row.querySelectorAll("." + SPAM_BADGE_CLASS).forEach(function (b) {
+                b.remove();
+            });
             var badge = document.createElement("span");
             badge.className = SPAM_BADGE_CLASS;
             if (r.score >= s.spamThreshold) badge.setAttribute("data-rb-spam-high", "1");
@@ -5761,14 +5765,44 @@ iframe#GM_config {
             var panel = root.querySelector(".panel");
 
             /** Collect the currently visible (not display:none / below-threshold) rows as records. */
+            // Map header labels to cell indexes per table: injected columns (Thumbnails, ML DL)
+            // shift the stock layout, so fixed indexes would read the wrong cells.
+            var EXPORT_DEFAULT_COLS = { category: 2, size: 4, seeders: 5, leechers: 6, uploader: 7 }; // stock layout
+            var EXPORT_HEADER_LABELS = { Category: "category", Size: "size", "S.": "seeders", "L.": "leechers", Uploader: "uploader" };
+            function exportColumnMap(row) {
+                var table = row.closest("table");
+                var hdr = table ? table.querySelectorAll("tr > td.header6") : [];
+                var map = {};
+                var found = false;
+                Array.prototype.forEach.call(hdr, function (td) {
+                    var label = td.textContent.replace(/[\u25b2\u25bc\u21c5]/g, "").trim();
+                    var key = EXPORT_HEADER_LABELS[label];
+                    if (key && map[key] === undefined) {
+                        map[key] = td.cellIndex;
+                        found = true;
+                    }
+                });
+                if (!found) return EXPORT_DEFAULT_COLS;
+                Object.keys(EXPORT_DEFAULT_COLS).forEach(function (k) {
+                    if (map[k] === undefined) map[k] = -1;
+                });
+                return map;
+            }
             function collectVisibleRecords() {
                 var out = [];
+                var colCache = new Map();
                 document.querySelectorAll("tr.lista2").forEach(function (row) {
                     if (row.dataset.rbBelow === "1" || row.style.display === "none") return;
                     var t = row.querySelector('a[href*="/torrent/"][title], a[title][href*="torrent"]');
                     if (!t) return;
-                    var tds = row.querySelectorAll("td");
-                    var txt = function (i) { return tds[i] ? tds[i].textContent : ""; };
+                    var table = row.closest("table");
+                    var cols = colCache.get(table);
+                    if (!cols) colCache.set(table, (cols = exportColumnMap(row)));
+                    var tds = row.cells;
+                    var txt = function (key) {
+                        var i = cols[key];
+                        return i >= 0 && tds[i] ? tds[i].textContent : "";
+                    };
                     var ml = row.querySelector('a[href^="magnet:"]');
                     var dl = row.querySelector('a[href*="download.php"], a[href$=".torrent"]');
                     out.push({
@@ -5776,11 +5810,11 @@ iframe#GM_config {
                         pageUrl: t.href,
                         magnet: ml ? ml.href : "",
                         torrent: dl ? dl.href : "",
-                        category: txt(2),
-                        size: txt(4),
-                        seeders: txt(5),
-                        leechers: txt(6),
-                        uploader: txt(7),
+                        category: txt("category"),
+                        size: txt("size"),
+                        seeders: txt("seeders"),
+                        leechers: txt("leechers"),
+                        uploader: txt("uploader"),
                     });
                 });
                 return out;
