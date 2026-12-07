@@ -127,7 +127,7 @@ export async function openWithUserscript(browser, url, { gmPreset = {}, serverOr
             } catch (e) {
                 // Background fetches (e.g. thumbnail prefetch) can still be in flight
                 // when a test closes its context; that teardown race is not a failure.
-                if (/has been closed/.test(String(e && e.message))) return;
+                if (/has been closed|has been disposed/.test(String(e && e.message))) return;
                 throw e;
             }
         }
