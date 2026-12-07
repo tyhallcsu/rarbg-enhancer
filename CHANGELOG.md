@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.5.0] — 2026-12-06
+
+### Added
+
+- Export visible results to JSON/CSV and copy to clipboard (#24).
+- Anti-spam suspicion scoring with a per-row badge and opt-in hiding by threshold (#22).
+- Search-term highlighting in result titles, HTML-escaped and toggleable (#21).
+- Row hover/focus tooltip showing size, seeders/leechers, category, uploader and date; no network calls (#20).
+- Quick per-row magnet copy plus a copy-all-visible bulk action (#19).
+- Seen / ignore list: hide ignored releases and mark seen ones, persisted by row id, with a clear option (#18).
+- Keyboard shortcuts — H (toggle hidden), M (modal), / (focus filter), J/K (move selection) — suppressed while typing (#17).
+- Client-side column sort by seeders, leechers, size or title, with a size parser (KB/MB/GB/TB) for correct numeric order (#9).
+- Dark-mode-aware styling for the script's own UI via `prefers-color-scheme` (#15).
+- Color-tier legend in the modal, generated from the same tier definitions the row coloring uses (#16).
+
 ## [6.4.2] — 2026-12-06
 
 ### Fixed
