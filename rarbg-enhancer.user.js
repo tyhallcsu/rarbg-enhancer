@@ -4475,6 +4475,172 @@ iframe#GM_config {
         }
         // @@antispam-end
 
+        // @@filters-begin
+        // Multi-criteria filter panel (#8): pure logic only (no DOM / GM access), so
+        // test/filters.test.mjs can eval it. The whole filter is ONE plain JSON object,
+        // stored under rbhl_filters; saved presets (#10) are named snapshots of it.
+        var RB_FILTER_VERSION = 1;
+        var RB_FILTER_NUM_KEYS = ["minSeeders", "maxSeeders", "minLeechers", "minRatio"];
+        var RB_FILTER_TEXT_KEYS = ["minSize", "maxSize", "include", "exclude", "uploaderAllow", "uploaderBlock"];
+        var RB_FILTER_SIZE_UNITS = { B: 0, K: 1, KB: 1, KIB: 1, M: 2, MB: 2, MIB: 2, G: 3, GB: 3, GIB: 3, T: 4, TB: 4, TIB: 4 };
+        function filterDefaults() {
+            return {
+                v: RB_FILTER_VERSION,
+                minSeeders: null, // numbers: null = no limit
+                maxSeeders: null,
+                minLeechers: null,
+                minRatio: null, // seeders / leechers; 0 leechers = infinite ratio
+                minSize: "", // size text, e.g. "700 MB" or "1.5gb" (bare number = MB)
+                maxSize: "",
+                hideCats: [], // category ids (cat_newN.gif) whose rows are hidden
+                include: "", // title regex: keep only matching rows
+                exclude: "", // title regex: hide matching rows
+                uploaderAllow: "", // comma list: when set, only these uploaders are shown
+                uploaderBlock: "", // comma list: these uploaders are hidden
+            };
+        }
+        // "1.5 GB" -> bytes (1024-based, like the site). NaN when the text holds no size.
+        // A bare number uses `defaultUnit` (e.g. "MB" for the panel's size inputs), else NaN.
+        function filterParseSize(text, defaultUnit) {
+            var m = /^\s*(\d+(?:[.,]\d+)?)\s*([KMGT]?I?B|[KMGT])?\s*$/i.exec(String(text == null ? "" : text));
+            if (!m) return NaN;
+            var u = m[2] ? m[2].toUpperCase() : defaultUnit ? String(defaultUnit).toUpperCase() : "";
+            var exp = RB_FILTER_SIZE_UNITS[u];
+            if (exp === undefined) return NaN;
+            return parseFloat(m[1].replace(",", ".")) * Math.pow(1024, exp);
+        }
+        function filterNum(v) {
+            if (v === null || v === undefined || v === "") return null;
+            var n = typeof v === "number" ? v : parseFloat(String(v).replace(",", "."));
+            return isFinite(n) && n >= 0 ? n : null;
+        }
+        function filterList(text) {
+            return String(text == null ? "" : text)
+                .split(",")
+                .map(function (s) { return s.trim().toLowerCase(); })
+                .filter(Boolean);
+        }
+        // Any stored / imported value -> a complete, valid filter object (never throws).
+        function filterNormalize(raw) {
+            var out = filterDefaults();
+            if (typeof raw === "string") {
+                try {
+                    raw = JSON.parse(raw);
+                } catch {
+                    raw = null;
+                }
+            }
+            if (!raw || typeof raw !== "object") return out;
+            RB_FILTER_NUM_KEYS.forEach(function (k) { out[k] = filterNum(raw[k]); });
+            RB_FILTER_TEXT_KEYS.forEach(function (k) {
+                if (raw[k] !== null && raw[k] !== undefined) out[k] = String(raw[k]).slice(0, 500);
+            });
+            if (Array.isArray(raw.hideCats)) {
+                var seen = {};
+                raw.hideCats.forEach(function (c) {
+                    var id = String(c).replace(/\D/g, "");
+                    if (id && !seen[id]) {
+                        seen[id] = 1;
+                        out.hideCats.push(id);
+                    }
+                });
+            }
+            return out;
+        }
+        function filterRegex(src) {
+            if (!String(src || "").trim()) return { re: null, error: "" };
+            try {
+                return { re: new RegExp(src, "i"), error: "" };
+            } catch (e) {
+                return { re: null, error: "Invalid regex: " + String((e && e.message) || e).replace(/^Invalid regular expression: /, "") };
+            }
+        }
+        // Compile once per state change. `errors` maps field -> message; erroneous fields are ignored.
+        function filterCompile(state) {
+            var s = filterNormalize(state);
+            var errors = {};
+            var inc = filterRegex(s.include);
+            var exc = filterRegex(s.exclude);
+            if (inc.error) errors.include = inc.error;
+            if (exc.error) errors.exclude = exc.error;
+            var size = {};
+            ["minSize", "maxSize"].forEach(function (k) {
+                size[k] = NaN;
+                if (!s[k].trim()) return;
+                size[k] = filterParseSize(s[k], "MB");
+                if (isNaN(size[k])) errors[k] = "Not a size (e.g. 700 MB, 4 GB)";
+            });
+            var hide = {};
+            s.hideCats.forEach(function (c) { hide[c] = 1; });
+            var c = {
+                state: s,
+                errors: errors,
+                minSeeders: s.minSeeders,
+                maxSeeders: s.maxSeeders,
+                minLeechers: s.minLeechers,
+                minRatio: s.minRatio,
+                minSize: size.minSize,
+                maxSize: size.maxSize,
+                hideCats: hide,
+                hasCats: s.hideCats.length > 0,
+                include: inc.re,
+                exclude: exc.re,
+                allow: filterList(s.uploaderAllow),
+                block: filterList(s.uploaderBlock),
+            };
+            c.active = !!(
+                c.minSeeders !== null || c.maxSeeders !== null || c.minLeechers !== null || c.minRatio !== null ||
+                !isNaN(c.minSize) || !isNaN(c.maxSize) || c.hasCats || c.include || c.exclude || c.allow.length || c.block.length
+            );
+            return c;
+        }
+        // info: { title, size (bytes|NaN), seeders, leechers (int|NaN), cat ("17"|""), uploader }
+        // A value the row does not expose (NaN / "") never hides it.
+        function filterRowPasses(c, info) {
+            if (!c || !c.active) return true;
+            var se = info.seeders;
+            var le = info.leechers;
+            if (c.minSeeders !== null && !isNaN(se) && se < c.minSeeders) return false;
+            if (c.maxSeeders !== null && !isNaN(se) && se > c.maxSeeders) return false;
+            if (c.minLeechers !== null && !isNaN(le) && le < c.minLeechers) return false;
+            if (c.minRatio !== null && !isNaN(se) && !isNaN(le) && le > 0 && se / le < c.minRatio) return false;
+            if (!isNaN(info.size)) {
+                if (!isNaN(c.minSize) && info.size < c.minSize) return false;
+                if (!isNaN(c.maxSize) && info.size > c.maxSize) return false;
+            }
+            if (c.hasCats && info.cat && c.hideCats[info.cat]) return false;
+            var title = String(info.title || "");
+            if (c.include && !c.include.test(title)) return false;
+            if (c.exclude && c.exclude.test(title)) return false;
+            var up = String(info.uploader || "").trim().toLowerCase();
+            if (up) {
+                if (c.allow.length && c.allow.indexOf(up) === -1) return false;
+                if (c.block.length && c.block.indexOf(up) !== -1) return false;
+            }
+            return true;
+        }
+        // Row cells -> info. `cellTexts` is the row's cell texts in order and `cat` the id from the
+        // row's img[src$="/cat_newN.gif"]. The size cell is found by content; seeders, leechers
+        // and uploader follow it (stock layout and the enhancer's extra columns alike).
+        function filterRowInfo(cellTexts, title, cat) {
+            var info = { title: title || "", size: NaN, seeders: NaN, leechers: NaN, cat: cat || "", uploader: "" };
+            for (var i = 0; i < cellTexts.length; i++) {
+                var sz = filterParseSize(cellTexts[i]);
+                if (isNaN(sz) || !/[a-z]/i.test(cellTexts[i])) continue;
+                info.size = sz;
+                info.seeders = parseInt(String(cellTexts[i + 1] || "").trim(), 10);
+                info.leechers = parseInt(String(cellTexts[i + 2] || "").trim(), 10);
+                if (i + 3 < cellTexts.length) info.uploader = String(cellTexts[cellTexts.length - 1] || "").trim();
+                break;
+            }
+            return info;
+        }
+        function filterCatId(src) {
+            var m = /\/cat_new(\d+)\.gif$/.exec(String(src || ""));
+            return m ? m[1] : "";
+        }
+        // @@filters-end
+
         // ---- settings I/O ----------------------------------------------------
         function gv(key, fallback) {
             try {
@@ -4555,6 +4721,7 @@ iframe#GM_config {
                 'tr.lista2[data-rb-hl="1"] > td { background-color: inherit !important; color: inherit !important; }\n' +
                 'tr.lista2[data-rb-hl="1"] > td a { color: inherit !important; }\n' +
                 'tr.lista2[data-rb-below="1"] { display: none !important; }\n' +
+                'tr.lista2[data-rb-filtered="1"] { display: none !important; }\n' +
                 // anti-spam badge (#22): amber = flagged, red = at/above the hide threshold
                 ".rb-spam-badge { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 8px;" +
                 " font: bold 10px/15px sans-serif; color: #000 !important; background: #ffd54f; cursor: help; vertical-align: middle; }\n" +
@@ -4680,6 +4847,69 @@ iframe#GM_config {
             seenMap = {};
             seenSave();
             applySeenAll();
+        }
+
+        // ---- multi-criteria filters (issue #8) ------------------------------
+        // Own attribute (data-rb-filtered) so it composes with hide-below / spam (data-rb-below),
+        // ignore (data-rb-ign) and search (inline display): any of them hides the row, and this
+        // module never clears the others' marks. Appended rows are filtered on their own
+        // (highlightNewRows); only a filter change re-checks every row.
+        var FILTER_KEY = "rbhl_filters";
+        var FILTER_ATTR = "data-rb-filtered";
+        var filterCompiled = null;
+        var filterCats = {}; // category id -> label, collected from rows seen so far
+        function filterGet() {
+            if (!filterCompiled) filterCompiled = filterCompile(gv(FILTER_KEY, null));
+            return filterCompiled;
+        }
+        function filterActive() {
+            return filterGet().active;
+        }
+        function filterReadRow(row) {
+            // a row's cells don't change after it renders: cache what we read (sort moves rows intact)
+            if (row.__rbFilterInfo) return row.__rbFilterInfo;
+            var texts = [];
+            for (var i = 0; i < row.cells.length; i++) texts.push(row.cells[i].textContent);
+            // the title link carries a title attribute; the thumbnail cell's anchor (added before it on
+            // appended rows, default thumbnailLink = torrentPageLink) also points at /torrent/ but only
+            // wraps an <img>, so never take a link without text as the title source
+            var a = row.querySelector('a[href*="/torrent/"][title]');
+            if (!a) {
+                var links = row.querySelectorAll('a[href*="/torrent/"]');
+                for (var j = 0; j < links.length && !a; j++) {
+                    if (!links[j].closest(".thumbnail-cell") && links[j].textContent.trim()) a = links[j];
+                }
+            }
+            var img = row.querySelector('img[src*="/cat_new"]');
+            var cat = img ? filterCatId(img.getAttribute("src")) : "";
+            if (cat && !filterCats[cat]) {
+                var link = img.closest("a");
+                var seg = link ? (link.getAttribute("href") || "").split("/").filter(Boolean)[0] : "";
+                filterCats[cat] = (seg ? seg.charAt(0).toUpperCase() + seg.slice(1) : "Category") + " (" + cat + ")";
+            }
+            var info = filterRowInfo(texts, a ? a.getAttribute("title") || a.textContent : "", cat);
+            if (texts.length) row.__rbFilterInfo = info;
+            return info;
+        }
+        function applyFilters(rows) {
+            var c = filterGet();
+            for (var i = 0; i < rows.length; i++) {
+                var row = rows[i];
+                var pass = filterRowPasses(c, filterReadRow(row));
+                if (pass) {
+                    if (row.hasAttribute(FILTER_ATTR)) row.removeAttribute(FILTER_ATTR);
+                } else if (row.getAttribute(FILTER_ATTR) !== "1") row.setAttribute(FILTER_ATTR, "1");
+            }
+        }
+        function filterSetState(obj) {
+            var s = filterNormalize(obj);
+            sv(FILTER_KEY, s);
+            filterCompiled = filterCompile(s);
+            applyFilters(document.querySelectorAll(".lista2t > tbody > tr.lista2"));
+            // a new filter starts a fresh auto-load batch (the page may now be short)
+            autoLoadCount = 0;
+            ensureScrollable();
+            return filterCompiled;
         }
 
         // ---- main pass -------------------------------------------------------
@@ -4836,9 +5066,11 @@ iframe#GM_config {
             var rows = document.querySelectorAll(".lista2t > tbody > tr.lista2");
             if (!rows.length) return;
             applySeen(rows);
+            applyFilters(rows);
 
             // Master switch off -> nothing more to do; stale state is cleared.
             if (!settings.enabled) {
+                if (filterActive()) ensureScrollable();
                 return;
             }
 
@@ -4881,8 +5113,14 @@ iframe#GM_config {
             passQueued = false;
             pendingRows = [];
             ensureStyle();
-            applySeen(rows.filter(function (r) { return r.isConnected && r.matches(".lista2t > tbody > tr.lista2"); }));
-            if (!settings.enabled) return; // a full pass leaves rows untagged too
+            var live = rows.filter(function (r) { return r.isConnected && r.matches(".lista2t > tbody > tr.lista2"); });
+            applySeen(live);
+            applyFilters(live);
+            if (!settings.enabled) {
+                // a full pass leaves rows untagged too
+                if (filterActive()) ensureScrollable();
+                return;
+            }
             var s = settingsSnapshot();
             var col = findSeederColumnIndex();
             if (!last || last.key !== s.key || last.col !== col || last.td !== cachedSeederTd) return highlightTorrents();
@@ -4976,10 +5214,17 @@ iframe#GM_config {
 
         function showCapNotice(inf) {
             var total = document.querySelectorAll(".lista2t > tbody > tr.lista2").length;
-            var hidden = document.querySelectorAll('.lista2t > tbody > tr.lista2[data-rb-below="1"]').length;
+            var hidden = document.querySelectorAll(
+                '.lista2t > tbody > tr.lista2[data-rb-below="1"], .lista2t > tbody > tr.lista2[data-rb-filtered="1"]'
+            ).length;
+            var on = settings.enabled;
             var label =
                 hidden + " of " + total + " rows hidden " +
-                (settings.hideBelow ? "below " + settings.threshold + " seeders" : "as likely spam") + " — ";
+                (on && settings.hideBelow
+                    ? "below " + settings.threshold + " seeders"
+                    : on && settings.spamHide
+                      ? "as likely spam"
+                      : "by filters") + " — ";
             var div = document.querySelector("." + CAP_CLASS);
             if (!div) {
                 // an error/empty-page "Load more" is already offered: don't add a second one
@@ -5015,7 +5260,8 @@ iframe#GM_config {
         }
 
         function ensureScrollable() {
-            if (!settings.autoScrollAssist || !(settings.hideBelow || settings.spamHide) || !settings.enabled) {
+            var hiding = (settings.enabled && (settings.hideBelow || settings.spamHide)) || filterActive();
+            if (!settings.autoScrollAssist || !hiding) {
                 removeCapNotice();
                 return;
             }
@@ -5221,6 +5467,23 @@ iframe#GM_config {
             seen: {
                 count: function () { return seenCount(seenLoad()); },
                 clear: seenClear,
+            },
+            // multi-criteria filters (#8); presets (#10) can store/restore get() snapshots
+            filters: {
+                get: function () { return filterNormalize(filterGet().state); },
+                set: filterSetState,
+                defaults: filterDefaults,
+                errors: function () { return filterGet().errors; },
+                active: filterActive,
+                // [{ id, label }] for every category seen on the page or currently hidden
+                categories: function () {
+                    var ids = Object.keys(filterCats);
+                    filterGet().state.hideCats.forEach(function (c) {
+                        if (ids.indexOf(c) === -1) ids.push(c);
+                    });
+                    ids.sort(function (a, b) { return a - b; });
+                    return ids.map(function (id) { return { id: id, label: filterCats[id] || "Category (" + id + ")" }; });
+                },
             },
         };
 
@@ -5633,6 +5896,15 @@ iframe#GM_config {
                 "  padding:3px 8px; border-radius:10px; }",
                 ".counter .pill .num { color:#66bb6a; font-weight:600; }",
                 ".counter .pill.warn .num { color:#ffb74d; }",
+                // Filters section (#8)
+                ".frow2 { display:flex; gap:6px; }",
+                ".frow2 input[type=number], .frow2 input[type=text] { width:76px; }",
+                "input.bad { border-color:#ef5350 !important; }",
+                ".row > label:not(.switch) .ferr { color:#ef5350; }",
+                ".ferr:empty { display:none !important; }",
+                ".fcats { display:flex; flex-wrap:wrap; gap:4px 12px; padding:8px 0; border-bottom:1px solid #232323; }",
+                ".fcats:empty::before { content:'No categories on this page yet'; color:#888; font-size:11px; }",
+                ".fcats label { display:flex; align-items:center; gap:4px; font-size:12px; color:#ccc; cursor:pointer; }",
                 ".legend-wrap { padding:6px 0; }",
                 ".legend-btn { width:22px; height:22px; border-radius:50%; border:1px solid #444; background:#222;",
                 "  color:#ddd; cursor:pointer; font-size:12px; line-height:1; padding:0; }",
@@ -5706,6 +5978,32 @@ iframe#GM_config {
                 '      <input type="text" id="rbhl-spamKeywords" placeholder="e.g. free download" data-key="spamKeywords"></div>',
                 '    <div class="row"><label for="rbhl-highlightTerms">Highlight search terms in titles<span class="sub">bold matched words from the search box</span></label>',
                 '      <label class="switch"><input type="checkbox" id="rbhl-highlightTerms" data-key="highlightTerms"><span class="slider"></span></label></div>',
+                '    <div class="section-title">Filters</div>',
+                '    <div class="row"><label for="rbhl-f-minSeeders">Seeders<span class="sub">min / max, blank = any</span></label>',
+                '      <span class="frow2"><input type="number" id="rbhl-f-minSeeders" min="0" step="1" placeholder="min" data-fkey="minSeeders">',
+                '      <input type="number" min="0" step="1" placeholder="max" aria-label="Maximum seeders" data-fkey="maxSeeders"></span></div>',
+                '    <div class="row"><label for="rbhl-f-minLeechers">Min leechers</label>',
+                '      <input type="number" id="rbhl-f-minLeechers" min="0" step="1" placeholder="any" data-fkey="minLeechers"></div>',
+                '    <div class="row"><label for="rbhl-f-minRatio">Min S/L ratio<span class="sub">seeders per leecher; 0 leechers always passes</span></label>',
+                '      <input type="number" id="rbhl-f-minRatio" min="0" step="0.1" placeholder="any" data-fkey="minRatio"></div>',
+                '    <div class="row"><label for="rbhl-f-minSize">Size<span class="sub">min / max, e.g. 700 MB, 4 GB (bare number = MB)</span>',
+                '      <span class="sub ferr" data-role="ferr-size"></span></label>',
+                '      <span class="frow2"><input type="text" id="rbhl-f-minSize" placeholder="min" data-fkey="minSize">',
+                '      <input type="text" placeholder="max" aria-label="Maximum size" data-fkey="maxSize"></span></div>',
+                '    <div class="row"><label>Categories<span class="sub">untick to hide a category</span></label></div>',
+                '    <div class="fcats" data-role="fcats" role="group" aria-label="Categories"></div>',
+                '    <div class="row"><label for="rbhl-f-include">Title must match<span class="sub">regex, case-insensitive</span>',
+                '      <span class="sub ferr" data-role="ferr-include"></span></label>',
+                '      <input type="text" id="rbhl-f-include" placeholder="e.g. 1080p|2160p" data-fkey="include"></div>',
+                '    <div class="row"><label for="rbhl-f-exclude">Title must not match<span class="sub">regex, case-insensitive</span>',
+                '      <span class="sub ferr" data-role="ferr-exclude"></span></label>',
+                '      <input type="text" id="rbhl-f-exclude" placeholder="e.g. cam|telesync" data-fkey="exclude"></div>',
+                '    <div class="row"><label for="rbhl-f-uploaderAllow">Trusted uploaders only<span class="sub">comma-separated; blank = everyone</span></label>',
+                '      <input type="text" id="rbhl-f-uploaderAllow" placeholder="e.g. NeoNoir" data-fkey="uploaderAllow"></div>',
+                '    <div class="row"><label for="rbhl-f-uploaderBlock">Hide uploaders<span class="sub">comma-separated</span></label>',
+                '      <input type="text" id="rbhl-f-uploaderBlock" data-fkey="uploaderBlock"></div>',
+                '    <div class="row"><label>Reset filters<span class="sub" data-role="f-status">no filters active</span></label>',
+                '      <button class="btn" type="button" data-action="filters-reset" title="Clear every filter">Reset filters</button></div>',
                 '    <div class="section-title">Keys</div>',
                 '    <div class="row"><label>Keyboard shortcuts<span class="sub">H hide below threshold &middot; M this panel &middot; / search &middot; J/K next/prev row (not while typing)</span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
@@ -5773,7 +6071,7 @@ iframe#GM_config {
                 var out = [];
                 var colCache = new Map();
                 document.querySelectorAll("tr.lista2").forEach(function (row) {
-                    if (row.dataset.rbBelow === "1" || row.style.display === "none") return;
+                    if (row.dataset.rbBelow === "1" || row.dataset.rbFiltered === "1" || row.style.display === "none") return;
                     // Rows hidden by stylesheet rules (e.g. the #18 ignore list) are not visible.
                     if (row.dataset.rbIgn === "1" && window.getComputedStyle(row).display === "none") return;
                     var t = row.querySelector('a[href*="/torrent/"][title], a[title][href*="torrent"]');
@@ -5844,6 +6142,83 @@ iframe#GM_config {
             }
             syncFromSettings();
 
+            // ---- filters (#8) --------------------------------------------
+            var elCats = root.querySelector('[data-role="fcats"]');
+            var catsKey = null;
+            function renderFilterCats() {
+                if (!hl.filters) return;
+                var hidden = hl.filters.get().hideCats;
+                var cats = hl.filters.categories();
+                var key = cats.map(function (c) { return c.id + (hidden.indexOf(c.id) === -1 ? "+" : "-"); }).join(",");
+                if (key === catsKey) return;
+                catsKey = key;
+                elCats.textContent = "";
+                cats.forEach(function (c) {
+                    var lab = document.createElement("label");
+                    var cb = document.createElement("input");
+                    cb.type = "checkbox";
+                    cb.setAttribute("data-fkey", "cat");
+                    cb.setAttribute("data-cat", c.id);
+                    cb.checked = hidden.indexOf(c.id) === -1;
+                    lab.appendChild(cb);
+                    lab.appendChild(document.createTextNode(c.label));
+                    elCats.appendChild(lab);
+                });
+            }
+            function renderFilterStatus() {
+                if (!hl.filters) return;
+                var errs = hl.filters.errors();
+                var show = function (role, msg) {
+                    var el = root.querySelector('[data-role="' + role + '"]');
+                    if (el) el.textContent = msg || "";
+                };
+                show("ferr-include", errs.include);
+                show("ferr-exclude", errs.exclude);
+                show("ferr-size", [errs.minSize ? "min: " + errs.minSize : "", errs.maxSize ? "max: " + errs.maxSize : ""].filter(Boolean).join("; "));
+                ["include", "exclude", "minSize", "maxSize"].forEach(function (k) {
+                    var el = root.querySelector('[data-fkey="' + k + '"]');
+                    if (el) el.classList.toggle("bad", !!errs[k]);
+                });
+                var n = document.querySelectorAll('tr.lista2[data-rb-filtered="1"]').length;
+                show("f-status", hl.filters.active() ? n + " rows hidden by filters" : "no filters active");
+                renderFilterCats();
+            }
+            function syncFilters() {
+                if (!hl.filters) return;
+                var st = hl.filters.get();
+                root.querySelectorAll("[data-fkey]").forEach(function (el) {
+                    var k = el.getAttribute("data-fkey");
+                    if (k === "cat") return;
+                    el.value = st[k] === null || st[k] === undefined ? "" : st[k];
+                });
+                catsKey = null;
+                renderFilterStatus();
+            }
+            function getFilterState() {
+                return hl.filters ? hl.filters.get() : null;
+            }
+            function setFilterState(obj) {
+                if (!hl.filters) return null;
+                hl.filters.set(obj);
+                syncFilters();
+                refreshCounter();
+                return hl.filters.get();
+            }
+            // one control changed: no syncFilters() here, so the caret in a text box stays put
+            function dispatchFilter(key, value, cat) {
+                if (!hl.filters) return;
+                var st = hl.filters.get();
+                if (key === "cat") {
+                    st.hideCats = st.hideCats.filter(function (c) { return c !== cat; });
+                    if (!value) st.hideCats.push(cat);
+                } else {
+                    st[key] = value;
+                }
+                hl.filters.set(st);
+                refreshCounter();
+            }
+            syncFilters();
+
             // ---- live counter (updated on every highlight pass) ----------
             var elTotal = root.querySelector('[data-role="count-total"]');
             var elHl = root.querySelector('[data-role="count-hl"]');
@@ -5882,9 +6257,10 @@ iframe#GM_config {
                 try {
                     elTotal.textContent = document.querySelectorAll("tr.lista2").length;
                     elHl.textContent = document.querySelectorAll('tr.lista2[data-rb-hl="1"]').length;
-                    elHidden.textContent = document.querySelectorAll('tr.lista2[data-rb-below="1"]').length;
+                    elHidden.textContent = document.querySelectorAll('tr.lista2[data-rb-below="1"], tr.lista2[data-rb-filtered="1"]').length;
                     var ic = root.querySelector('[data-role="ign-count"]');
                     if (ic && hl.seen) ic.textContent = hl.seen.count() + " ignored";
+                    renderFilterStatus();
                 } catch (e) {}
             }
             // Pipe into the existing __rbhl handle so the highlighter pass
@@ -5909,6 +6285,7 @@ iframe#GM_config {
                 root.querySelectorAll("[data-gmckey]").forEach(function (el) {
                     el.checked = !!gmcGet(el.dataset.gmckey);
                 });
+                syncFilters();
                 refreshCounter();
             }
             function closePanel() {
@@ -5948,6 +6325,10 @@ iframe#GM_config {
                 toggle: togglePanel,
                 refreshCounter: refreshCounter,
                 exportVisible: exportVisible,
+                // filter state (#8): a plain { v: 1, ... } object; presets (#10) snapshot / restore it
+                getFilterState: getFilterState,
+                setFilterState: setFilterState,
+                dispatchFilter: dispatchFilter,
                 isOpen: function () { return panel.classList.contains("open"); },
                 // Called by page-world click handler with the data-action value.
                 dispatchAction: function (action) {
@@ -5958,6 +6339,7 @@ iframe#GM_config {
                         refreshCounter();
                     }
                     else if (action === "legend") toggleLegend();
+                    else if (action === "filters-reset") setFilterState(hl.filters ? hl.filters.defaults() : null);
                     else if (action === "open-legacy") {
                         closePanel();
                         try { GM_config.open(); } catch (err) {}
@@ -6038,7 +6420,10 @@ iframe#GM_config {
                         if (!t || !t.dataset || !window.__rbhlPanel) return;
                         var key = t.dataset.key;
                         var gmckey = t.dataset.gmckey;
-                        if (key) {
+                        if (t.dataset.fkey) {
+                            // idempotent (sets, never toggles): input + change for one edit is harmless
+                            window.__rbhlPanel.dispatchFilter(t.dataset.fkey, t.type === "checkbox" ? t.checked : t.value, t.dataset.cat);
+                        } else if (key) {
                             var v = t.type === "checkbox" ? t.checked : t.value;
                             window.__rbhlPanel.dispatchSetting(key, v, false);
                         } else if (gmckey) {
