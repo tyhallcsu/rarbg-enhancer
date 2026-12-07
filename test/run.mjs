@@ -1477,3 +1477,28 @@ test("(D5) a filter edit on an unmapped category page updates the user's own fil
         if (c) await c.context.close();
     }
 });
+
+// D6 (review round 4): a tab that still shows a category preset must not write that preset into the
+// user's own filters once another tab turned auto-apply off (or unmapped / deleted the preset).
+test("(D6) an edit in a stale preset tab after another tab turns auto-apply off keeps the preset out of rbhl_filters", async () => {
+    const mine = { v: 1, minSeeders: 3, exclude: "CAM" };
+    const gm = { ...NO_AUTOLOAD, rbhl_presets: CP_PRESETS, rbhl_filters: mine, rbhl_catPresets: { v: 1, map: { movies: "psmall" } } };
+    const a = await open("/movies/", { gmPreset: gm });
+    let b;
+    try {
+        assert.equal((await filterState(a.page)).effective.maxSize, "5 GB", "precondition: preset applied in tab A");
+        b = await open("/torrents/2/", { gmPreset: await gmStore(a.page) });
+        await b.page.evaluate(() => window.__rbhlPanel.dispatchCatAuto(false));
+        await syncGm(a.page, await gmStore(b.page));
+        // back in tab A (still rendered with the preset), the user tweaks one filter
+        await editFilter(a.page, "include", "1080p");
+        const stored = (await gmStore(a.page)).rbhl_filters;
+        assert.equal(stored.include, "1080p", "the edit is the user's own filters now");
+        assert.equal(stored.maxSize || "", "", "the Movies preset leaked into rbhl_filters: " + JSON.stringify(stored));
+        assert.equal(stored.minSeeders, 3, "user's own filters lost: " + JSON.stringify(stored));
+        assert.equal(stored.exclude, "CAM", "user's own filters lost: " + JSON.stringify(stored));
+    } finally {
+        await a.context.close();
+        if (b) await b.context.close();
+    }
+});
