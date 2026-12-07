@@ -4635,6 +4635,130 @@ iframe#GM_config {
         }
         // @@filters-end
 
+        // @@presets-begin
+        // Saved filter presets (#10): pure logic only (no DOM / GM access), so test/presets.test.mjs
+        // can eval it (together with @@filters, whose filterNormalize it uses). The store is ONE
+        // plain JSON object under rbhl_presets: { v: 1, presets: [{ id, name, filters, created }] }.
+        // A preset holds the filters object only (not the highlighter threshold / hide-below).
+        // Every function returns a NEW store and never throws. #25 (per-category presets) reuses it.
+        var RB_PRESET_VERSION = 1;
+        var RB_PRESET_NAME_MAX = 40;
+        var RB_PRESET_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+        function presetsEmpty() {
+            return { v: RB_PRESET_VERSION, presets: [] };
+        }
+        // Any stored value -> { store, skipped, error }. `error` is set when the whole value is
+        // unusable (wrong version, not an object, presets not an array); `skipped` counts single
+        // presets dropped for missing / bad fields or duplicate ids / names. Nothing stored = no error.
+        function presetsLoad(raw) {
+            var res = { store: presetsEmpty(), skipped: 0, error: "" };
+            if (raw === null || raw === undefined || raw === "") return res;
+            if (typeof raw === "string") {
+                try {
+                    raw = JSON.parse(raw);
+                } catch {
+                    res.error = "Saved presets are not valid JSON";
+                    return res;
+                }
+            }
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+                res.error = "Saved presets have an unknown format";
+                return res;
+            }
+            if (raw.v !== RB_PRESET_VERSION) {
+                res.error = "Saved presets use an unsupported version (" + String(raw.v).slice(0, 20) + ")";
+                return res;
+            }
+            if (!Array.isArray(raw.presets)) {
+                res.error = "Saved presets have an unknown format";
+                return res;
+            }
+            var ids = {};
+            var names = {};
+            raw.presets.forEach(function (p) {
+                var ok =
+                    p && typeof p === "object" && !Array.isArray(p) &&
+                    typeof p.id === "string" && RB_PRESET_ID_RE.test(p.id) &&
+                    typeof p.name === "string" &&
+                    p.filters && typeof p.filters === "object" && !Array.isArray(p.filters);
+                var name = ok ? p.name.trim() : "";
+                var lname = name.toLowerCase();
+                if (!ok || !name || name.length > RB_PRESET_NAME_MAX || ids[p.id] || names[lname]) {
+                    res.skipped++;
+                    return;
+                }
+                ids[p.id] = 1;
+                names[lname] = 1;
+                res.store.presets.push({
+                    id: p.id,
+                    name: name,
+                    filters: filterNormalize(p.filters),
+                    created: typeof p.created === "number" && isFinite(p.created) ? p.created : 0,
+                });
+            });
+            return res;
+        }
+        function presetsCopy(store) {
+            return { v: RB_PRESET_VERSION, presets: (store && Array.isArray(store.presets) ? store.presets : []).slice() };
+        }
+        function presetFind(store, id) {
+            var list = store && Array.isArray(store.presets) ? store.presets : [];
+            for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+            return null;
+        }
+        // -> { name, error }: trimmed, non-empty, <= 40 chars, unique (case-insensitive) except `exceptId`
+        function presetCheckName(store, name, exceptId) {
+            var n = String(name == null ? "" : name).replace(/\s+/g, " ").trim();
+            if (!n) return { name: n, error: "Enter a name" };
+            if (n.length > RB_PRESET_NAME_MAX) return { name: n, error: "Name is longer than " + RB_PRESET_NAME_MAX + " characters" };
+            var l = n.toLowerCase();
+            var dup = (store && Array.isArray(store.presets) ? store.presets : []).some(function (p) {
+                return p.id !== exceptId && p.name.toLowerCase() === l;
+            });
+            return { name: n, error: dup ? 'A preset named "' + n + '" already exists' : "" };
+        }
+        // -> { store, preset, error }. `now` = Date.now(); the id is derived from it, unique in the store.
+        function presetAdd(store, name, filters, now) {
+            var chk = presetCheckName(store, name, null);
+            if (chk.error) return { store: store, preset: null, error: chk.error };
+            var t = typeof now === "number" && isFinite(now) ? now : 0;
+            var base = "p" + Math.max(0, Math.floor(t)).toString(36);
+            var id = base;
+            for (var i = 2; presetFind(store, id); i++) id = base + "-" + i;
+            var preset = { id: id, name: chk.name, filters: filterNormalize(filters), created: t };
+            var next = presetsCopy(store);
+            next.presets.push(preset);
+            return { store: next, preset: preset, error: "" };
+        }
+        // -> { store, error }
+        function presetRename(store, id, name) {
+            var p = presetFind(store, id);
+            if (!p) return { store: store, error: "Preset not found" };
+            var chk = presetCheckName(store, name, id);
+            if (chk.error) return { store: store, error: chk.error };
+            var next = presetsCopy(store);
+            next.presets = next.presets.map(function (q) {
+                return q.id === id ? { id: q.id, name: chk.name, filters: q.filters, created: q.created } : q;
+            });
+            return { store: next, error: "" };
+        }
+        function presetDelete(store, id) {
+            if (!presetFind(store, id)) return { store: store, error: "Preset not found" };
+            var next = presetsCopy(store);
+            next.presets = next.presets.filter(function (q) { return q.id !== id; });
+            return { store: next, error: "" };
+        }
+        // id of the first preset whose filters equal `state` (both normalized), else ""
+        function presetMatching(store, state) {
+            var key = JSON.stringify(filterNormalize(state));
+            var list = store && Array.isArray(store.presets) ? store.presets : [];
+            for (var i = 0; i < list.length; i++) {
+                if (JSON.stringify(filterNormalize(list[i].filters)) === key) return list[i].id;
+            }
+            return "";
+        }
+        // @@presets-end
+
         // ---- settings I/O ----------------------------------------------------
         function gv(key, fallback) {
             try {
@@ -4904,6 +5028,29 @@ iframe#GM_config {
             autoLoadCount = 0;
             ensureScrollable();
             return filterCompiled;
+        }
+
+        // ---- saved filter presets (issue #10) --------------------------------
+        // Stored under rbhl_presets (pure logic in @@presets). While the stored value is
+        // unreadable as a whole (e.g. a future version), writes are refused so it is never
+        // silently overwritten; the panel offers "Reset presets" instead. Presets dropped
+        // individually (bad fields) are left out of the next write.
+        var PRESET_KEY = "rbhl_presets";
+        function presetsRead() {
+            return presetsLoad(gv(PRESET_KEY, null));
+        }
+        function presetsWrite(fn) {
+            var cur = presetsRead();
+            if (cur.error) return { error: "Reset presets first: " + cur.error };
+            var r = fn(cur.store);
+            if (!r.error) sv(PRESET_KEY, r.store);
+            return r;
+        }
+        function presetApply(id) {
+            var p = presetFind(presetsRead().store, id);
+            if (!p) return null;
+            filterSetState(p.filters);
+            return p;
         }
 
         // ---- main pass -------------------------------------------------------
@@ -5479,6 +5626,19 @@ iframe#GM_config {
                     return ids.map(function (id) { return { id: id, label: filterCats[id] || "Category (" + id + ")" }; });
                 },
             },
+            // saved filter presets (#10). list() -> [{ id, name, filters, created }] (copies)
+            presets: {
+                list: function () { return presetsRead().store.presets.map(function (p) { return JSON.parse(JSON.stringify(p)); }); },
+                status: function () { var r = presetsRead(); return { skipped: r.skipped, error: r.error }; },
+                save: function (name) {
+                    return presetsWrite(function (s) { return presetAdd(s, name, filterGet().state, Date.now()); });
+                },
+                rename: function (id, name) { return presetsWrite(function (s) { return presetRename(s, id, name); }); },
+                remove: function (id) { return presetsWrite(function (s) { return presetDelete(s, id); }); },
+                apply: presetApply,
+                matching: function () { return presetMatching(presetsRead().store, filterGet().state); },
+                reset: function () { sv(PRESET_KEY, presetsEmpty()); },
+            },
         };
 
         if (document.readyState === "loading") {
@@ -5899,6 +6059,18 @@ iframe#GM_config {
                 ".fcats { display:flex; flex-wrap:wrap; gap:4px 12px; padding:8px 0; border-bottom:1px solid #232323; }",
                 ".fcats:empty::before { content:'No categories on this page yet'; color:#888; font-size:11px; }",
                 ".fcats label { display:flex; align-items:center; gap:4px; font-size:12px; color:#ccc; cursor:pointer; }",
+                // Saved filter presets (#10)
+                ".plist { display:flex; flex-direction:column; gap:4px; padding:4px 0 8px; border-bottom:1px solid #232323; }",
+                ".plist:empty::before { content:'No saved presets yet'; color:#888; font-size:11px; }",
+                ".prow { display:flex; align-items:center; gap:6px; }",
+                ".prow .pname { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#ddd; }",
+                ".prow.on .pname { color:#66bb6a; font-weight:600; }",
+                ".prow input[type=text] { flex:1 1 auto; width:auto; min-width:0; }",
+                ".btn.sm { flex:0 0 auto; padding:3px 8px; font-size:11px; }",
+                ".pnotice { margin:6px 0; padding:6px 8px; border:1px solid #6d4c41; border-radius:6px;",
+                "  background:rgba(255,183,77,0.08); color:#ffb74d; font-size:11px; display:flex; gap:8px; align-items:center; }",
+                ".pnotice[hidden] { display:none; }",
+                ".pnotice span { flex:1 1 auto; }",
                 ".legend-wrap { padding:6px 0; }",
                 ".legend-btn { width:22px; height:22px; border-radius:50%; border:1px solid #444; background:#222;",
                 "  color:#ddd; cursor:pointer; font-size:12px; line-height:1; padding:0; }",
@@ -5998,6 +6170,13 @@ iframe#GM_config {
                 '      <input type="text" id="rbhl-f-uploaderBlock" data-fkey="uploaderBlock"></div>',
                 '    <div class="row"><label>Reset filters<span class="sub" data-role="f-status">no filters active</span></label>',
                 '      <button class="btn" type="button" data-action="filters-reset" title="Clear every filter">Reset filters</button></div>',
+                '    <div class="row"><label for="rbhl-preset-name">Presets<span class="sub">save the filters above under a name</span>',
+                '      <span class="sub ferr" data-role="preset-err" role="alert"></span></label>',
+                '      <span class="frow2"><input type="text" id="rbhl-preset-name" maxlength="40" placeholder="Save current as…" aria-label="New preset name" data-role="preset-name">',
+                '      <button class="btn sm" type="button" data-action="preset-save" title="Save the current filters as a named preset">Save</button></span></div>',
+                '    <div class="pnotice" data-role="preset-notice" role="status" hidden><span data-role="preset-notice-text"></span>',
+                '      <button class="btn sm" type="button" data-action="presets-reset" title="Delete every saved preset">Reset presets</button></div>',
+                '    <div class="plist" data-role="presets" role="list" aria-label="Saved presets"></div>',
                 '    <div class="section-title">Keys</div>',
                 '    <div class="row"><label>Keyboard shortcuts<span class="sub">H hide below threshold &middot; M this panel &middot; / search &middot; J/K next/prev row (not while typing)</span></label></div>',
                 '    <div class="section-title">Enhancer shortcuts <span style="color:#666;font-weight:400;text-transform:none;letter-spacing:0">(reload required)</span></div>',
@@ -6174,6 +6353,7 @@ iframe#GM_config {
                 var n = document.querySelectorAll('tr.lista2[data-rb-filtered="1"]').length;
                 show("f-status", hl.filters.active() ? n + " rows hidden by filters" : "no filters active");
                 renderFilterCats();
+                if (panel.classList.contains("open")) renderPresets(); // closed: openPanel() re-renders
             }
             function syncFilters() {
                 if (!hl.filters) return;
@@ -6210,6 +6390,117 @@ iframe#GM_config {
                 refreshCounter();
             }
             syncFilters();
+
+            // ---- saved filter presets (#10) -------------------------------
+            // Rendered with createElement / textContent only: preset names are user text.
+            var elPresets = root.querySelector('[data-role="presets"]');
+            var elPresetName = root.querySelector('[data-role="preset-name"]');
+            var presetsKey = null;
+            var presetRenaming = "";
+            function presetError(msg) {
+                var el = root.querySelector('[data-role="preset-err"]');
+                if (el) el.textContent = msg || "";
+            }
+            function presetBtn(label, action, id, title) {
+                var b = document.createElement("button");
+                b.type = "button";
+                b.className = "btn sm";
+                b.setAttribute("data-action", action);
+                b.setAttribute("data-id", id);
+                b.textContent = label;
+                if (title) b.title = title;
+                return b;
+            }
+            function renderPresets(force) {
+                if (!hl.presets || !elPresets) return;
+                var list = hl.presets.list();
+                var status = hl.presets.status();
+                var on = hl.presets.matching();
+                var key = JSON.stringify([list.map(function (p) { return [p.id, p.name]; }), on, presetRenaming, status]);
+                if (!force && key === presetsKey) return;
+                presetsKey = key;
+                var notice = root.querySelector('[data-role="preset-notice"]');
+                var msg = status.error
+                    ? status.error + ". Presets can't be read or saved until you reset them."
+                    : status.skipped
+                      ? status.skipped + (status.skipped === 1 ? " saved preset was" : " saved presets were") + " unreadable and skipped."
+                      : "";
+                root.querySelector('[data-role="preset-notice-text"]').textContent = msg;
+                if (msg) notice.removeAttribute("hidden"); else notice.setAttribute("hidden", "");
+                elPresets.textContent = "";
+                list.forEach(function (p) {
+                    var row = document.createElement("div");
+                    row.className = "prow" + (p.id === on ? " on" : "");
+                    row.setAttribute("role", "listitem");
+                    row.setAttribute("data-preset-id", p.id);
+                    if (p.id === on) row.setAttribute("aria-current", "true");
+                    if (p.id === presetRenaming) {
+                        var inp = document.createElement("input");
+                        inp.type = "text";
+                        inp.maxLength = 40;
+                        inp.value = p.name;
+                        inp.setAttribute("data-role", "preset-rename");
+                        inp.setAttribute("data-id", p.id);
+                        inp.setAttribute("aria-label", "New name for preset " + p.name);
+                        row.appendChild(inp);
+                        row.appendChild(presetBtn("OK", "preset-rename-ok", p.id));
+                        row.appendChild(presetBtn("Cancel", "preset-rename-cancel", p.id));
+                    } else {
+                        var nm = document.createElement("span");
+                        nm.className = "pname";
+                        nm.textContent = p.name;
+                        nm.title = p.name;
+                        row.appendChild(nm);
+                        row.appendChild(presetBtn("Apply", "preset-apply", p.id, "Apply this preset's filters"));
+                        row.appendChild(presetBtn("Rename", "preset-rename", p.id));
+                        row.appendChild(presetBtn("Delete", "preset-delete", p.id));
+                    }
+                    elPresets.appendChild(row);
+                });
+                if (presetRenaming) {
+                    var ri = elPresets.querySelector('[data-role="preset-rename"]');
+                    if (ri) { ri.focus(); ri.select(); }
+                }
+            }
+            function listPresets() {
+                return hl.presets ? hl.presets.list() : [];
+            }
+            // apply = setFilterState(preset.filters): every row is re-checked now, later appends use it too
+            function applyPreset(id) {
+                if (!hl.presets) return null;
+                var p = null;
+                listPresets().forEach(function (q) { if (q.id === id) p = q; });
+                if (!p) return null;
+                presetError("");
+                return setFilterState(p.filters);
+            }
+            function presetAction(action, id) {
+                if (!hl.presets) return;
+                var r = null;
+                if (action === "preset-save") {
+                    r = hl.presets.save(elPresetName ? elPresetName.value : "");
+                    if (!r.error && elPresetName) elPresetName.value = "";
+                } else if (action === "preset-apply") {
+                    applyPreset(id);
+                } else if (action === "preset-rename") {
+                    presetRenaming = id;
+                } else if (action === "preset-rename-cancel") {
+                    presetRenaming = "";
+                } else if (action === "preset-rename-ok") {
+                    var ri = elPresets.querySelector('[data-role="preset-rename"]');
+                    r = hl.presets.rename(id, ri ? ri.value : "");
+                    if (!r.error) presetRenaming = "";
+                } else if (action === "preset-delete") {
+                    r = hl.presets.remove(id);
+                    if (presetRenaming === id) presetRenaming = "";
+                } else if (action === "presets-reset") {
+                    hl.presets.reset();
+                    presetRenaming = "";
+                }
+                presetError(r && r.error);
+                renderPresets(true);
+            }
+            renderPresets();
 
             // ---- live counter (updated on every highlight pass) ----------
             var elTotal = root.querySelector('[data-role="count-total"]');
@@ -6321,10 +6612,14 @@ iframe#GM_config {
                 getFilterState: getFilterState,
                 setFilterState: setFilterState,
                 dispatchFilter: dispatchFilter,
+                // saved presets (#10): [{ id, name, filters, created }] / apply one by id (#25 reuses these)
+                listPresets: listPresets,
+                applyPreset: applyPreset,
                 isOpen: function () { return panel.classList.contains("open"); },
                 // Called by page-world click handler with the data-action value.
-                dispatchAction: function (action) {
-                    if (action === "toggle") togglePanel();
+                dispatchAction: function (action, id) {
+                    if (/^presets?-/.test(action)) presetAction(action, id);
+                    else if (action === "toggle") togglePanel();
                     else if (action === "close") closePanel();
                     else if (action === "clear-seen") {
                         hl.seen.clear();
@@ -6402,7 +6697,7 @@ iframe#GM_config {
                         var actor = findInPath(e, "action");
                         if (!actor) return;
                         if (window.__rbhlPanel && window.__rbhlPanel.dispatchAction) {
-                            window.__rbhlPanel.dispatchAction(actor.dataset.action);
+                            window.__rbhlPanel.dispatchAction(actor.dataset.action, actor.dataset.id);
                         }
                     }, false);
                     function handleSettingChange(e) {
@@ -6435,6 +6730,21 @@ iframe#GM_config {
             // Esc closes when modal is open. Ctrl+/ is handled by Mousetrap
             // earlier in the main IIFE.
             document.addEventListener("keydown", function (e) {
+                // preset name boxes: Enter saves / confirms a rename, Esc cancels a rename
+                var t = e.composedPath ? e.composedPath()[0] : e.target;
+                var role = t && t.getAttribute ? t.getAttribute("data-role") : "";
+                if (role === "preset-name" || role === "preset-rename") {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        presetAction(role === "preset-name" ? "preset-save" : "preset-rename-ok", t.getAttribute("data-id"));
+                        return;
+                    }
+                    if (e.key === "Escape" && role === "preset-rename") {
+                        e.preventDefault();
+                        presetAction("preset-rename-cancel");
+                        return;
+                    }
+                }
                 if (e.key === "Escape" && panel.classList.contains("open")) {
                     e.preventDefault();
                     closePanel();
