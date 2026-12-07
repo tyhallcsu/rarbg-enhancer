@@ -600,7 +600,7 @@ const SearchEngines = {
             "block TV shows": { label: "block TV shows", default: false, type: "checkbox", title: "TV shows" },
             "block Music": { label: "block Music", default: false, type: "checkbox", title: "Music" },
             "block Software": { label: "block Software", default: false, type: "checkbox", title: "Software" },
-            "block XXX": { label: "block XXX", default: true, type: "checkbox", title: "XXX" },
+            "block XXX": { label: "block XXX", default: false, type: "checkbox", title: "XXX" },
             "block Games": { label: "block Games", default: false, type: "checkbox", title: "Games" },
             hideEmptyTorrentLinks: {
                 label: "hide torrents without download or magnet",

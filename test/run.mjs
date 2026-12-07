@@ -198,10 +198,12 @@ test("(t2) at least 6 of the 8 /movies/ rows show the detail-page image", async 
 // ---------------------------------------------------------- pagination (live L4/L5)
 
 test("(t3) /torrents.php: scrolling appends /torrents/2/ (8 -> 16 rows), no End of results", async () => {
-    // "block XXX" is on by default and the fixture has two XXX (cat_new4) rows, so switch it off here
-    const { page, context } = await open("/torrents.php", { gmPreset: { GM_config: JSON.stringify({ "block XXX": false }) } });
+    // fresh profile (no stored GM_config): "block XXX" defaults to off, so the fixture's two XXX (cat_new4) rows stay
+    const { page, context } = await open("/torrents.php");
     try {
         assert.equal((await torrentHrefs(page)).length, 8);
+        const xxx = await page.evaluate(() => document.querySelectorAll('img[src*="cat_new4"]').length);
+        assert.ok(xxx >= 2, `XXX rows removed on a fresh profile (found ${xxx})`);
         await scrollToEnd(page);
         const hrefs = await torrentHrefs(page);
         const expected = [
