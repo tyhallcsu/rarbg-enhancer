@@ -121,8 +121,15 @@ export async function openWithUserscript(browser, url, { gmPreset = {}, serverOr
         if (u.protocol === "data:") return route.continue();
         if (u.origin === SITE_ORIGIN) {
             if (!serverOrigin) return route.abort("blockedbyclient");
-            const res = await route.fetch({ url: serverOrigin + u.pathname + u.search });
-            return route.fulfill({ response: res });
+            try {
+                const res = await route.fetch({ url: serverOrigin + u.pathname + u.search });
+                return await route.fulfill({ response: res });
+            } catch (e) {
+                // Background fetches (e.g. thumbnail prefetch) can still be in flight
+                // when a test closes its context; that teardown race is not a failure.
+                if (/has been closed/.test(String(e && e.message))) return;
+                throw e;
+            }
         }
         if (u.hostname === "proxy.duckduckgo.com") {
             // never fetch from DuckDuckGo: record the request and answer with a local 4x6 PNG
