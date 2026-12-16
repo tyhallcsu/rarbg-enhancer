@@ -6444,7 +6444,9 @@ iframe#GM_config {
                 "  transition:opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;",
                 "  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;",
                 "  font-size:13px; line-height:1.45; overflow:hidden; }",
-                ".panel.open { opacity:1; visibility:visible; transform:translateY(0) scale(1); }",
+                // visibility flips at once on open (fades only on close): the panel is usable on the first frame
+                ".panel.open { opacity:1; visibility:visible; transform:translateY(0) scale(1);",
+                "  transition:opacity 0.18s ease, transform 0.18s ease, visibility 0s; }",
                 // Header
                 ".header { display:flex; align-items:center; justify-content:space-between;",
                 "  padding:14px 16px; border-bottom:1px solid #2a2a2a;",
