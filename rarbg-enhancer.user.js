@@ -6577,7 +6577,7 @@ iframe#GM_config {
                 "}",
                 // Reduced motion
                 "@media (prefers-reduced-motion: reduce) {",
-                "  .panel, .overlay, .fab, .switch .slider, .switch .slider::before { transition:none; }",
+                "  .panel, .panel.open, .overlay, .fab, .switch .slider, .switch .slider::before { transition:none; }",
                 "}",
             ].join("\n");
             root.appendChild(style);
